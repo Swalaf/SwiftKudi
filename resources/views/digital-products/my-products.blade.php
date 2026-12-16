@@ -8,12 +8,12 @@
         <!-- Header -->
         <div class="flex items-center justify-between mb-8">
             <div>
-                <h1 class="text-3xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
+                <h1 class="text-3xl font-bold text-white">
                     My Digital Products
                 </h1>
                 <p class="mt-2 text-gray-600 dark:text-gray-400">Manage your product listings and track performance</p>
             </div>
-            <a href="{{ route('digital-products.create') }}" class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-sm font-medium rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all">
+            <a href="{{ route('digital-products.create') }}" class="inline-flex items-center px-6 py-3 bg-indigo-600 text-white text-sm font-medium rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all">
                 <i class="fas fa-plus mr-2"></i> Add New Product
             </a>
         </div>
@@ -74,7 +74,7 @@
                 </div>
                 <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-2">No products yet</h3>
                 <p class="text-gray-500 dark:text-gray-400 mb-6">Start selling your digital products by creating your first listing.</p>
-                <a href="{{ route('digital-products.create') }}" class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all font-medium">
+                <a href="{{ route('digital-products.create') }}" class="inline-flex items-center px-6 py-3 bg-indigo-600 text-white rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all font-medium">
                     <i class="fas fa-plus mr-2"></i> Create Your First Product
                 </a>
             </div>
@@ -98,7 +98,7 @@
                                     <div class="flex items-center gap-4">
                                         <div class="h-14 w-14 rounded-xl bg-gray-100 dark:bg-dark-800 flex-shrink-0 overflow-hidden">
                                             @if($product->thumbnail)
-                                                <img src="{{ Storage::url($product->thumbnail) }}" class="h-14 w-14 object-cover">
+                                                <img data-fallback-src="{{ asset('images/fallbacks/digital.svg') }}" loading="lazy" decoding="async" src="{{ $product->thumbnail_url }}" class="h-14 w-14 object-cover">
                                             @else
                                                 <div class="h-14 w-14 flex items-center justify-center">
                                                     <svg class="h-6 w-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">

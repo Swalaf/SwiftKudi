@@ -1,2 +1,22 @@
 User-agent: *
-Disallow:
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /notifications
+Disallow: /settings
+Disallow: /contracts
+Disallow: /chat
+Disallow: /wallet
+Disallow: /escrow
+Disallow: /disputes
+Disallow: /onboarding
+Disallow: /out/
+Disallow: /go/
+Disallow: /register
+Disallow: /login
+Disallow: /*?*shuffle=
+Disallow: /*?*next=
+Disallow: /*?*search=
+Disallow: /*?*saved=
+
+Sitemap: https://swiftkudi.com/sitemap.xml

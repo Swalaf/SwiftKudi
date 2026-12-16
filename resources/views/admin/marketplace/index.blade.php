@@ -1,4 +1,4 @@
-@extends('admin.layout')
+@extends('layouts.admin')
 
 @section('title', 'Marketplace Management - SwiftKudi')
 
@@ -84,7 +84,7 @@
                 <i class="fas fa-bell text-green-600 text-2xl mb-2"></i>
                 <p class="font-medium text-gray-900 dark:text-white">Notifications</p>
             </a>
-            <a href="{{ route('admin.settings.index') }}" class="bg-white dark:bg-dark-900 rounded-xl p-4 text-center border border-gray-200 dark:border-dark-700 hover:border-indigo-500 transition-all">
+            <a href="{{ route('admin.settings') }}" class="bg-white dark:bg-dark-900 rounded-xl p-4 text-center border border-gray-200 dark:border-dark-700 hover:border-indigo-500 transition-all">
                 <i class="fas fa-cog text-gray-600 text-2xl mb-2"></i>
                 <p class="font-medium text-gray-900 dark:text-white">Settings</p>
             </a>
@@ -126,8 +126,8 @@
                             <td class="px-6 py-4">
                                 <div class="flex items-center gap-3">
                                     @if($category->icon)
-                                        <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: {{ $category->color }}20">
-                                            <i class="{{ $category->icon }}" style="color: {{ $category->color }}"></i>
+                                        <div class="js-category-icon-bg w-10 h-10 rounded-lg flex items-center justify-center" data-color="{{ $category->color }}">
+                                            <i class="js-category-icon {{ $category->icon }}" data-color="{{ $category->color }}"></i>
                                         </div>
                                     @endif
                                     <div>
@@ -199,4 +199,19 @@
         </div>
     </div>
 </div>
+<script>
+document.querySelectorAll('.js-category-icon-bg').forEach((element) => {
+    const color = element.dataset.color || '';
+    if (color) {
+        element.style.backgroundColor = `${color}20`;
+    }
+});
+
+document.querySelectorAll('.js-category-icon').forEach((element) => {
+    const color = element.dataset.color || '';
+    if (color) {
+        element.style.color = color;
+    }
+});
+</script>
 @endsection

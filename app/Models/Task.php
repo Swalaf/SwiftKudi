@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasGlobalDiscovery;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Task extends Model
 {
-    use HasFactory;
+    use HasFactory, HasGlobalDiscovery;
 
     protected $fillable = [
         'user_id',
@@ -38,6 +39,12 @@ class Task extends Model
         'expires_at',
         'is_sample',
         'is_permanent_referral',
+        'listing_origin', 'country_code', 'region', 'city', 'currency_code',
+        'language_code', 'delivery_mode', 'source_name', 'source_url',
+        'source_reference', 'source_checked_at', 'source_expires_at',
+        'external_provider_name', 'external_contact_url', 'is_claimed',
+        'claimed_at', 'affiliate_network', 'affiliate_url',
+        'affiliate_disclosure', 'source_metadata',
     ];
 
     protected $casts = [
@@ -57,6 +64,12 @@ class Task extends Model
         'expires_at' => 'datetime',
         'is_sample' => 'boolean',
         'is_permanent_referral' => 'boolean',
+        'source_checked_at' => 'datetime',
+        'source_expires_at' => 'datetime',
+        'claimed_at' => 'datetime',
+        'is_claimed' => 'boolean',
+        'affiliate_disclosure' => 'boolean',
+        'source_metadata' => 'array',
     ];
 
     /**
@@ -207,6 +220,46 @@ class Task extends Model
     }
 
     /**
+     * Relationship: Approved completions only
+     */
+    public function approvedCompletions()
+    {
+        return $this->hasMany(TaskCompletion::class)->where('status', TaskCompletion::STATUS_APPROVED);
+    }
+
+    /**
+     * Unified completed slots accessor used across views.
+     */
+    public function getCompletedSlotsAttribute(): int
+    {
+        return $this->task_completions_count;
+    }
+
+    /**
+     * Unified completion count accessor.
+     *
+     * Some controllers load `completions_count`, some load
+     * `task_completions_count`, and some rely on `completed_count`.
+     * This accessor normalizes all paths and falls back to live approved count.
+     */
+    public function getTaskCompletionsCountAttribute(): int
+    {
+        if (array_key_exists('task_completions_count', $this->attributes)) {
+            return (int) $this->attributes['task_completions_count'];
+        }
+
+        if (array_key_exists('completions_count', $this->attributes)) {
+            return (int) $this->attributes['completions_count'];
+        }
+
+        if (array_key_exists('completed_count', $this->attributes)) {
+            return (int) $this->attributes['completed_count'];
+        }
+
+        return (int) $this->approvedCompletions()->count();
+    }
+
+    /**
      * Relationship: Bundles containing this task
      */
     public function bundles()
@@ -239,7 +292,7 @@ class Task extends Model
      */
     public function hasAvailableSlots(): bool
     {
-        return $this->completed_count < $this->quantity;
+        return $this->task_completions_count < $this->quantity;
     }
 
     /**
@@ -247,7 +300,7 @@ class Task extends Model
      */
     public function getRemainingSlotsAttribute(): int
     {
-        return max(0, $this->quantity - $this->completed_count);
+        return max(0, $this->quantity - $this->task_completions_count);
     }
 
     /**
@@ -398,7 +451,7 @@ class Task extends Model
             return 100;
         }
         
-        return (int) (($this->completed_count / $this->quantity) * 100);
+        return (int) (($this->task_completions_count / $this->quantity) * 100);
     }
 
     /**
@@ -416,6 +469,17 @@ class Task extends Model
                 $q->whereNull('expires_at')
                   ->orWhere('expires_at', '>', now());
             });
+    }
+
+    /**
+     * Scope: tasks a worker can actually take now (free slots, not samples, not the referral programme).
+     */
+    public function scopeOpenForWorkers($query)
+    {
+        return $query->active()
+            ->whereColumn('completed_slots', '<', 'total_slots')
+            ->where(fn ($q) => $q->whereNull('is_sample')->orWhere('is_sample', false))
+            ->where(fn ($q) => $q->whereNull('is_permanent_referral')->orWhere('is_permanent_referral', false));
     }
 
     /**

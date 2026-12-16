@@ -2,17 +2,22 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasGlobalDiscovery;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Str;
 
 class ProfessionalService extends Model
 {
-    use HasFactory;
+    use HasFactory, HasGlobalDiscovery;
 
     protected $fillable = [
+        'provider_kind',
+        'slug',
         'user_id',
         'title',
         'description',
@@ -26,6 +31,12 @@ class ProfessionalService extends Model
         'rejection_reason',
         'is_featured',
         'featured_until',
+        'listing_origin', 'country_code', 'region', 'city', 'currency_code',
+        'language_code', 'delivery_mode', 'source_name', 'source_url',
+        'source_reference', 'source_checked_at', 'source_expires_at',
+        'external_provider_name', 'external_contact_url', 'is_claimed',
+        'claimed_at', 'affiliate_network', 'affiliate_url',
+        'affiliate_disclosure', 'source_metadata',
     ];
 
     protected $casts = [
@@ -34,7 +45,36 @@ class ProfessionalService extends Model
         'portfolio_images' => 'array',
         'is_featured' => 'boolean',
         'featured_until' => 'integer',
+        'source_checked_at' => 'datetime',
+        'source_expires_at' => 'datetime',
+        'claimed_at' => 'datetime',
+        'is_claimed' => 'boolean',
+        'affiliate_disclosure' => 'boolean',
+        'source_metadata' => 'array',
     ];
+
+
+    protected static function booted(): void
+    {
+        static::created(function (ProfessionalService $service) {
+            if (!$service->slug) {
+                $service->forceFill(['slug' => Str::limit(Str::slug($service->title) ?: 'service', 190, '') . '-' . $service->id])->saveQuietly();
+            }
+        });
+    }
+
+    public function getRouteKeyName(): string
+    {
+        return 'slug';
+    }
+
+    public function resolveRouteBinding($value, $field = null)
+    {
+        $query = $this->newQuery();
+        return ctype_digit((string) $value)
+            ? $query->whereKey((int) $value)->first()
+            : $query->where($field ?: 'slug', $value)->first();
+    }
 
     // Status constants
     const STATUS_DRAFT = 'draft';
@@ -74,6 +114,21 @@ class ProfessionalService extends Model
     public function orders(): HasMany
     {
         return $this->hasMany(ProfessionalServiceOrder::class, 'service_id');
+    }
+
+    /**
+     * Get reviews for this service through orders
+     */
+    public function reviews(): HasManyThrough
+    {
+        return $this->hasManyThrough(
+            ProfessionalServiceReview::class,
+            ProfessionalServiceOrder::class,
+            'service_id', // Foreign key on ProfessionalServiceOrder table
+            'order_id',   // Foreign key on ProfessionalServiceReview table
+            'id',         // Local key on ProfessionalService table
+            'id'          // Local key on ProfessionalServiceOrder table
+        );
     }
 
     /**

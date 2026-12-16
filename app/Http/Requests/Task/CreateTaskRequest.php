@@ -41,7 +41,7 @@ class CreateTaskRequest extends FormRequest
             // Category and type
             'category_id' => ['required', 'integer', Rule::exists('task_categories', 'id')],
             'task_type' => ['required', 'string'],
-            'platform' => ['required', 'string'],
+            'platform' => ['nullable', 'string', 'max:100'],
 
             // Budget and quantity
             'budget' => ['required', 'numeric', 'min:100', 'max:1000000'],
@@ -55,6 +55,7 @@ class CreateTaskRequest extends FormRequest
 
             // Proof and instructions
             'proof_type' => ['required', 'string'],
+            'instructions' => ['nullable', 'string', 'max:2000'],
             'proof_instructions' => ['nullable', 'string', 'max:2000'],
 
             // Requirements
@@ -126,6 +127,7 @@ class CreateTaskRequest extends FormRequest
             'target_url' => 'target URL',
             'target_account' => 'target account',
             'hashtag' => 'hashtag',
+            'instructions' => 'specific instructions',
             'worker_reward_per_task' => 'reward per task',
             'min_followers' => 'minimum followers',
             'min_account_age_days' => 'minimum account age',
@@ -222,5 +224,22 @@ class CreateTaskRequest extends FormRequest
                 ? (float) str_replace([',', ' '], '', $this->worker_reward_per_task) 
                 : null,
         ]);
+
+        // In this UI, task_type select often carries the category id.
+        // If category_id is missing but task_type is numeric, normalize category_id from task_type.
+        if ((!$this->filled('category_id')) && is_numeric($this->input('task_type'))) {
+            $this->merge(['category_id' => (int) $this->input('task_type')]);
+        }
+
+        // Derive platform from category only when category has a concrete platform value.
+        // Do not overwrite a user-selected platform with null/empty category platform.
+        if ($this->filled('category_id')) {
+            $category = TaskCategory::find($this->input('category_id'));
+            if ($category && !empty($category->platform)) {
+                $this->merge([
+                    'platform' => $category->platform,
+                ]);
+            }
+        }
     }
 }

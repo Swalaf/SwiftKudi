@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\SystemSetting;
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,6 +24,9 @@ class CheckTaskCreationGate
         }
 
         $user = Auth::user();
+        if (!$user instanceof User) {
+            return $next($request);
+        }
 
         // Skip if user is admin
         if ($user->is_admin) {
@@ -30,18 +34,59 @@ class CheckTaskCreationGate
         }
 
         // Check if mandatory task creation gate is enabled
-        $gateEnabled = SystemSetting::get('mandatory_task_creation_enabled', true);
+        $gateEnabled = SystemSetting::isMandatoryTaskCreationEnabled();
 
         if (!$gateEnabled) {
             return $next($request);
         }
+
+        if ($user->account_type !== 'task_creator') {
+            return $next($request);
+        }
+            
+
 
         // Skip if user has already completed mandatory creation
         if ($user->has_completed_mandatory_creation) {
             return $next($request);
         }
 
-        // Get minimum required budget
+        // Task creators must create first task before listing access (no budget requirement)
+        if ($user->account_type === 'task_creator') {
+            // allow these routes for onboarding / first task creation
+            $allowedForTaskCreator = [
+                'start-your-journey',
+                'tasks.index',
+                'tasks.create',
+                'tasks.create.new',
+                'tasks.store',
+                'tasks.bundles',
+                'tasks.suggest-bundles',
+                'dashboard',
+                'logout',
+                'wallet.index',
+                'wallet.deposit',
+                'wallet.transactions',
+                'wallet.activate',
+                'wallet.activate.process',
+                'referrals.index',
+                'new-tasks.index',
+                'new-tasks.create',
+                'new-tasks.store',
+            ];
+
+            $route = $request->route();
+            $currentRoute = $route ? $route->getName() : null;
+
+            if ($currentRoute && in_array($currentRoute, $allowedForTaskCreator)) {
+                return $next($request);
+            }
+
+            return redirect()->route('start-your-journey')
+                ->with('warning', 'Create your first task to activate marketplace access.');
+        }
+
+        // Get minimum required budget for earners
         $minimumBudget = SystemSetting::get('minimum_required_budget', 1000);
 
         // Check if user has met the requirement
@@ -60,6 +105,7 @@ class CheckTaskCreationGate
         $allowedRoutes = [
             'start-your-journey',
             'tasks.create',
+            'tasks.create.new',
             'tasks.store',
             'tasks.bundles',
             'tasks.suggest-bundles',

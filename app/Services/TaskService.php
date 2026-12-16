@@ -3,21 +3,23 @@
 namespace App\Services;
 
 use App\Models\SystemSetting;
+use App\Models\User;
+use App\Models\Wallet;
 use App\Models\TaskNew;
 use App\Models\TaskSubmissionNew;
 use App\Models\TaskWalletTransaction;
-use App\Models\User;
-use App\Models\Wallet;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class TaskService
 {
     protected $earnDeskService;
+    protected $gateProgressService;
 
-    public function __construct(SwiftKudiService $earnDeskService)
+    public function __construct(SwiftKudiService $earnDeskService, TaskGateProgressService $gateProgressService)
     {
         $this->earnDeskService = $earnDeskService;
+        $this->gateProgressService = $gateProgressService;
     }
 
     /**
@@ -175,6 +177,9 @@ class TaskService
                     'status' => TaskNew::STATUS_ACTIVE,
                     'activated_at' => now(),
                 ]);
+
+                // Update user's task creation progress and check unlock status
+                $this->gateProgressService->updateProgress($user, $requiredAmount);
 
                 Log::info('Task funded', [
                     'task_id' => $task->id,

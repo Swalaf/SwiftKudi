@@ -7,7 +7,7 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- Header -->
         <div class="mb-8">
-            <h1 class="text-3xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">Featured Products</h1>
+            <h1 class="text-3xl font-bold text-white">Featured Products</h1>
             <p class="mt-2 text-gray-600 dark:text-gray-400">Hand-picked premium digital products</p>
         </div>
 
@@ -29,14 +29,8 @@
                 @foreach($products as $product)
                     <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 overflow-hidden hover:shadow-xl transition-all transform hover:-translate-y-1">
                         <!-- Thumbnail -->
-                        <div class="aspect-video bg-gradient-to-br from-indigo-500 to-purple-600 relative">
-                            @if($product->thumbnail)
-                                <img src="{{ Storage::url($product->thumbnail) }}" alt="{{ $product->title }}" class="w-full h-full object-cover">
-                            @else
-                                <div class="w-full h-full flex items-center justify-center">
-                                    <i class="fas fa-file-download text-white text-4xl opacity-50"></i>
-                                </div>
-                            @endif
+                        <div class="aspect-video bg-indigo-600 relative">
+                            <img src="{{ $product->thumbnail_url }}" data-fallback-src="{{ \App\Support\PublicMedia::url(null, $product->product_kind === 'physical' ? 'physical' : 'digital') }}" alt="{{ $product->thumbnail ? $product->title : 'Category illustration' }}" width="640" height="420" loading="lazy" decoding="async" class="h-full w-full object-cover">
                             @if($product->is_featured)
                                 <span class="absolute top-2 right-2 px-2 py-1 bg-yellow-500 text-white text-xs font-bold rounded">
                                     <i class="fas fa-star mr-1"></i>FEATURED

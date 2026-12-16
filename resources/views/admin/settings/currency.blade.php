@@ -72,12 +72,12 @@
                 <div class="px-6 py-5 space-y-4">
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <!-- NGN -->
-                        <div class="border rounded-xl p-4 {{ ($settingsByKey['currency_ngn_enabled'] ?? true) === 'true' || $settingsByKey['currency_ngn_enabled'] ?? true ? 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-500/10' : 'border-gray-200 dark:border-dark-700' }}">
+                        <div class="border rounded-xl p-4 {{ filter_var(($settingsByKey['currency_ngn_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN) ? 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-500/10' : 'border-gray-200 dark:border-dark-700' }}">
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-lg font-medium text-gray-900 dark:text-gray-100">NGN</span>
                                 <label class="relative inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="currency_ngn_enabled" value="true"
-                                        {{ (($settingsByKey['currency_ngn_enabled'] ?? true) === 'true' || $settingsByKey['currency_ngn_enabled'] ?? true) ? 'checked' : '' }}
+                                        {{ (filter_var(($settingsByKey['currency_ngn_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                         class="sr-only peer">
                                     <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
                                 </label>
@@ -86,12 +86,12 @@
                         </div>
 
                         <!-- USD -->
-                        <div class="border rounded-xl p-4 {{ ($settingsByKey['currency_usd_enabled'] ?? false) === 'true' || $settingsByKey['currency_usd_enabled'] ?? false ? 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-500/10' : 'border-gray-200 dark:border-dark-700' }}">
+                        <div class="border rounded-xl p-4 {{ filter_var(($settingsByKey['currency_usd_enabled'] ?? false), FILTER_VALIDATE_BOOLEAN) ? 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-500/10' : 'border-gray-200 dark:border-dark-700' }}">
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-lg font-medium text-gray-900 dark:text-gray-100">USD</span>
                                 <label class="relative inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="currency_usd_enabled" value="true"
-                                        {{ (($settingsByKey['currency_usd_enabled'] ?? false) === 'true' || $settingsByKey['currency_usd_enabled'] ?? false) ? 'checked' : '' }}
+                                        {{ (filter_var(($settingsByKey['currency_usd_enabled'] ?? false), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                         class="sr-only peer">
                                     <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
                                 </label>
@@ -100,12 +100,12 @@
                         </div>
 
                         <!-- USDT -->
-                        <div class="border rounded-xl p-4 {{ ($settingsByKey['currency_usdt_enabled'] ?? false) === 'true' || $settingsByKey['currency_usdt_enabled'] ?? false ? 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-500/10' : 'border-gray-200 dark:border-dark-700' }}">
+                        <div class="border rounded-xl p-4 {{ filter_var(($settingsByKey['currency_usdt_enabled'] ?? false), FILTER_VALIDATE_BOOLEAN) ? 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-500/10' : 'border-gray-200 dark:border-dark-700' }}">
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-lg font-medium text-gray-900 dark:text-gray-100">USDT</span>
                                 <label class="relative inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="currency_usdt_enabled" value="true"
-                                        {{ (($settingsByKey['currency_usdt_enabled'] ?? false) === 'true' || $settingsByKey['currency_usdt_enabled'] ?? false) ? 'checked' : '' }}
+                                        {{ (filter_var(($settingsByKey['currency_usdt_enabled'] ?? false), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                         class="sr-only peer">
                                     <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
                                 </label>
@@ -173,7 +173,7 @@
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer">
                             <input type="checkbox" name="auto_fetch_rates" value="true"
-                                {{ (($settingsByKey['auto_fetch_rates'] ?? false) === 'true' || $settingsByKey['auto_fetch_rates'] ?? false) ? 'checked' : '' }}
+                                {{ (filter_var(($settingsByKey['auto_fetch_rates'] ?? false), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                 class="sr-only peer">
                             <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                         </label>

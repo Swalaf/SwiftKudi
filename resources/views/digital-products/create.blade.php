@@ -156,7 +156,7 @@
                             <input type="text" name="sku" value="{{ old('sku') }}"
                                 class="w-full px-4 py-3 border border-gray-200 dark:border-dark-700 rounded-xl bg-gray-50 dark:bg-dark-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
                                 placeholder="Product SKU">
-                        </div>
+                        </div><div class="physical-fields hidden mb-6"><label class="marketplace-label">Delivery country</label><select name="country_code" class="marketplace-input"><option value="">Choose supported delivery country</option>@foreach(config('marketplace.discovery_countries') as $code=>$name)<option value="{{ $code }}">{{ $name }}</option>@endforeach</select><label class="marketplace-label">Stock, delivery and payment terms</label><textarea name="delivery_details" class="marketplace-input" minlength="20" maxlength="1500" placeholder="Delivery coverage, estimated time, charges and how customers arrange payment."></textarea></div>
                     </div>
                     <div class="mt-4">
                         <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Shipping Info</label>
@@ -234,7 +234,7 @@
                     <a href="{{ route('digital-products.my-products') }}" class="px-6 py-3 border border-gray-200 dark:border-dark-700 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-gray-50 dark:hover:bg-dark-800 transition-colors font-medium text-center">
                         Cancel
                     </a>
-                    <button type="submit" class="px-8 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all font-medium">
+                    <button type="submit" class="px-8 py-3 bg-indigo-600 text-white rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all font-medium">
                         <i class="fas fa-plus mr-2"></i> Create Product
                     </button>
                 </div>

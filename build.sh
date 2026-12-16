@@ -25,6 +25,7 @@ npm run production
 
 # Optimize for production
 echo "⚡ Optimizing for production..."
+php artisan storage:link --quiet 2>/dev/null || true
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache
@@ -33,6 +34,12 @@ php artisan view:cache
 if [ -z "$APP_KEY" ]; then
     echo "🔑 Generating application key..."
     php artisan key:generate --force
+fi
+
+# Generate VAPID keys if not set
+if [ -z "$VAPID_PUBLIC_KEY" ] || [ -z "$VAPID_PRIVATE_KEY" ]; then
+    echo "🔔 Generating VAPID keys for Web Push..."
+    OPENSSL_CONF=/etc/ssl/openssl.cnf php artisan webpush:vapid 2>/dev/null || true
 fi
 
 echo "✅ Build complete!"

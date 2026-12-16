@@ -14,6 +14,7 @@
         "laravel/sanctum": "^2.11",
         "laravel/socialite": "^5.24",
         "laravel/tinker": "^2.5",
+        "minishlink/web-push": "*",
         "pusher/pusher-php-server": "^7.2"
     },
     "require-dev": {
@@ -51,10 +52,7 @@
         "post-create-project-cmd": [
             "@php artisan key:generate --ansi"
         ],
-        "post-install-cmd": [
-            "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
-            "@php artisan key:generate --ansi"
-        ],
+        "post-install-cmd": [],
         "render-build": [
             "@php artisan config:clear",
             "@php artisan route:clear",

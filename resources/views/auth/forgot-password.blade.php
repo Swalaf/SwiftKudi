@@ -12,6 +12,13 @@
 
         <!-- Session Status -->
         <x-auth-session-status class="mb-4" :status="session('status')" />
+        @if(session('status'))
+            {{-- Reset emails sometimes land in Spam or Promotions; say so right where people look. --}}
+            <div class="mb-4 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-gray-700 dark:text-gray-200">
+                <p class="font-semibold">Can't see the email?</p>
+                <p class="mt-1">Check your <strong>Spam</strong> or <strong>Promotions</strong> folder. It comes from <strong>info@swiftkudi.com</strong>. If it's there, tap <strong>"Not spam"</strong> so our next emails reach your inbox. The link works for 60 minutes.</p>
+            </div>
+        @endif
 
         <!-- Validation Errors -->
         <x-auth-validation-errors class="mb-4" :errors="$errors" />

@@ -57,6 +57,48 @@
                             <span class="font-semibold text-gray-900 dark:text-gray-100">{{ $user->created_at->format('M d, Y') }}</span>
                         </div>
                         <div class="py-2 border-b border-gray-100 dark:border-dark-700">
+                            <span class="text-gray-500 dark:text-gray-400">Account Status</span>
+                            <div class="mt-2">
+                                @if($user->is_suspended)
+                                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-400">
+                                    <i class="fas fa-ban mr-1"></i>Suspended
+                                </span>
+                                @elseif($user->wallet && $user->wallet->is_activated)
+                                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-400">
+                                    <i class="fas fa-check-circle mr-1"></i>Active
+                                </span>
+                                @else
+                                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-yellow-100 dark:bg-yellow-500/20 text-yellow-700 dark:text-yellow-400">
+                                    <i class="fas fa-clock mr-1"></i>Pending
+                                </span>
+                                @endif
+                            </div>
+                        </div>
+                        <div class="py-2 border-b border-gray-100 dark:border-dark-700">
+                            <span class="text-gray-500 dark:text-gray-400">Account Type</span>
+                            <div class="mt-2">
+                                @if($user->account_type)
+                                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400">
+                                    {{ ucfirst(str_replace('_', ' ', $user->account_type)) }}
+                                </span>
+                                @else
+                                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 dark:bg-gray-500/20 text-gray-700 dark:text-gray-400">
+                                    <i class="fas fa-user-clock mr-1"></i>Not Selected
+                                </span>
+                                @endif
+                            </div>
+                            @if($user->account_type && $user->id !== auth()->id())
+                            <div class="mt-3">
+                                <form action="{{ route('admin.users.remove-account-type', $user) }}" method="POST" class="inline">
+                                    @csrf
+                                    <button type="submit" class="text-xs px-3 py-1 bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400 hover:bg-orange-200 dark:hover:bg-orange-500/30 rounded-lg transition-colors" onclick="return confirm('Remove account type for this user? They will need to go through onboarding again to select their account type.')">
+                                        <i class="fas fa-undo mr-1"></i>Remove Account Type
+                                    </button>
+                                </form>
+                            </div>
+                            @endif
+                        </div>
+                        <div class="py-2 border-b border-gray-100 dark:border-dark-700">
                             <span class="text-gray-500 dark:text-gray-400">Admin Status</span>
                             <div class="mt-2">
                                 @if($user->is_admin)
@@ -71,6 +113,18 @@
                             </div>
                             @if($user->id !== auth()->id())
                             <div class="mt-3">
+                                <form action="{{ route('admin.users.suspend', $user) }}" method="POST" class="inline">
+                                    @csrf
+                                    @if($user->is_suspended)
+                                    <button type="submit" class="text-xs px-3 py-1 bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-500/30 rounded-lg transition-colors" onclick="return confirm('Unsuspend this account?')">
+                                        <i class="fas fa-unlock mr-1"></i>Unsuspend
+                                    </button>
+                                    @else
+                                    <button type="submit" class="text-xs px-3 py-1 bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400 hover:bg-orange-200 dark:hover:bg-orange-500/30 rounded-lg transition-colors" onclick="return confirm('Suspend this account?')">
+                                        <i class="fas fa-ban mr-1"></i>Suspend
+                                    </button>
+                                    @endif
+                                </form>
                                 @if($user->is_admin)
                                 <form action="{{ route('admin.users.demote', $user) }}" method="POST" class="inline">
                                     @csrf
@@ -86,12 +140,27 @@
                                     </button>
                                 </form>
                                 @endif
+                                <form action="{{ route('admin.users.delete', $user) }}" method="POST" class="inline ml-2">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="text-xs px-3 py-1 bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-400 rounded-lg hover:bg-red-200 dark:hover:bg-red-500/30 transition-colors" onclick="return confirm('Delete this user account? This action cannot be undone.')">
+                                        <i class="fas fa-trash mr-1"></i>Delete User
+                                    </button>
+                                </form>
                             </div>
                             @endif
                         </div>
                         @if($wallet)
                         <div class="pt-4">
-                            <h3 class="font-semibold text-gray-900 dark:text-gray-100 mb-3">Wallet</h3>
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="font-semibold text-gray-900 dark:text-gray-100">Wallet</h3>
+                                <form action="{{ route('admin.users.clear-wallet', $user) }}" method="POST" class="inline">
+                                    @csrf
+                                    <button type="submit" class="text-xs px-3 py-1 bg-yellow-100 dark:bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 rounded-lg hover:bg-yellow-200 dark:hover:bg-yellow-500/30 transition-colors" onclick="return confirm('Clear all wallet money for this user?')">
+                                        <i class="fas fa-wallet mr-1"></i>Clear Wallet
+                                    </button>
+                                </form>
+                            </div>
                             <div class="space-y-2">
                                 <div class="flex justify-between">
                                     <span class="text-gray-500 dark:text-gray-400">Balance</span>

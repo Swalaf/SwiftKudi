@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasGlobalDiscovery;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class GrowthListing extends Model
 {
-    use HasFactory;
+    use HasFactory, HasGlobalDiscovery;
 
     protected $fillable = [
         'user_id',
@@ -22,12 +23,24 @@ class GrowthListing extends Model
         'status',
         'rejection_reason',
         'is_featured',
+        'listing_origin', 'country_code', 'region', 'city', 'currency_code',
+        'language_code', 'delivery_mode', 'source_name', 'source_url',
+        'source_reference', 'source_checked_at', 'source_expires_at',
+        'external_provider_name', 'external_contact_url', 'is_claimed',
+        'claimed_at', 'affiliate_network', 'affiliate_url',
+        'affiliate_disclosure', 'source_metadata',
     ];
 
     protected $casts = [
         'price' => 'decimal:2',
         'specs' => 'array',
         'is_featured' => 'boolean',
+        'source_checked_at' => 'datetime',
+        'source_expires_at' => 'datetime',
+        'claimed_at' => 'datetime',
+        'is_claimed' => 'boolean',
+        'affiliate_disclosure' => 'boolean',
+        'source_metadata' => 'array',
     ];
 
     // Type constants

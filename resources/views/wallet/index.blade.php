@@ -9,14 +9,16 @@
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 lg:mb-8">
             <div>
                 <h1 class="text-2xl lg:text-3xl font-bold text-white">My Wallet</h1>
-                <p class="text-gray-400 mt-1 text-sm lg:text-base">Manage your funds and transactions</p>
+                <p class="text-gray-400 mt-1 text-sm lg:text-base">{{ \App\Services\PlatformFeePayments::only() ? 'Your balance, rewards and history. Any balance here is yours to withdraw.' : 'Manage your funds and transactions' }}</p>
             </div>
             <div class="flex flex-col sm:flex-row w-full sm:w-auto gap-3">
+                @if(\App\Services\PlatformFeePayments::only())<a href="{{ route('platform-fees.index') }}" class="inline-flex rounded-xl bg-indigo-600 px-5 py-3 font-semibold text-white">SwiftKudi fees &amp; receipts</a>@else
                 <a href="{{ route('wallet.deposit') }}" class="inline-flex items-center justify-center px-5 py-2.5 lg:px-6 lg:py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl font-semibold hover:from-green-600 hover:to-emerald-700 transition-all shadow-lg shadow-green-500/30 text-sm lg:text-base">
                     <i class="fas fa-arrow-down mr-2"></i>
                     Deposit
                 </a>
-                @if($wallet && $wallet->is_activated)
+                @endif
+                @if(!$needsUpfrontActivation)
                 <a href="{{ route('wallet.withdraw') }}" class="inline-flex items-center justify-center px-5 py-2.5 lg:px-6 lg:py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl font-semibold hover:from-indigo-700 hover:to-purple-700 transition-all shadow-lg shadow-indigo-500/30 text-sm lg:text-base">
                     <i class="fas fa-arrow-up mr-2"></i>
                     Withdraw
@@ -25,7 +27,7 @@
             </div>
         </div>
 
-        @if(!$wallet || !$wallet->is_activated)
+        @if(!\App\Services\PlatformFeePayments::only() && $needsUpfrontActivation)
             <!-- Activation Required -->
             <div class="bg-dark-900 rounded-2xl shadow-xl border border-dark-700 overflow-hidden mb-6 lg:mb-8">
                 <div class="bg-gradient-to-r from-yellow-500 to-orange-500 p-6 lg:p-8 text-white">
@@ -76,6 +78,12 @@
                 </div>
             </div>
         @else
+            @if($pendingActivationFee > 0)
+                <p class="mb-4 rounded-xl border border-dark-700 bg-dark-900 px-4 py-3 text-sm text-gray-300">
+                    <i class="fas fa-circle-info mr-1 text-indigo-400"></i>
+                    SwiftKudi is free to start. A one-time ₦{{ number_format($pendingActivationFee) }} activation comes out of your earnings at your first withdrawal.
+                </p>
+            @endif
             <!-- Balance Card -->
             <div class="bg-dark-900 rounded-2xl shadow-xl border border-dark-700 overflow-hidden mb-6 lg:mb-8">
                 <div class="bg-gradient-to-r from-indigo-600 to-purple-600 p-6 lg:p-8 text-white">

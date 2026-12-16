@@ -1,4 +1,4 @@
-k mo@extends('layouts.app')
+@extends('layouts.app')
 
 @section('title', 'Order Details - Growth Marketplace')
 
@@ -57,18 +57,18 @@ k mo@extends('layouts.app')
                 </div>
 
                 <!-- Order Requirements -->
-                @if($order->requirements)
+                @if($order->proof_notes)
                 <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4 lg:p-6 mb-6">
-                    <h3 class="font-semibold text-white mb-3">Requirements</h3>
-                    <p class="text-gray-400 text-sm whitespace-pre-line">{{ $order->requirements }}</p>
+                    <h3 class="font-semibold text-white mb-3">Proof / Notes</h3>
+                    <p class="text-gray-400 text-sm whitespace-pre-line">{{ $order->proof_notes }}</p>
                 </div>
                 @endif
 
-                <!-- Delivery/Result -->
-                @if($order->delivery_details)
+                <!-- Proof Data -->
+                @if($order->proof_data)
                 <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4 lg:p-6 mb-6">
-                    <h3 class="font-semibold text-white mb-3">Delivery Details</h3>
-                    <div class="text-gray-400 text-sm whitespace-pre-line">{{ $order->delivery_details }}</div>
+                    <h3 class="font-semibold text-white mb-3">Delivery Proof</h3>
+                    <pre class="text-gray-400 text-xs whitespace-pre-wrap">{{ json_encode($order->proof_data, JSON_PRETTY_PRINT) }}</pre>
                 </div>
                 @endif
             </div>
@@ -85,48 +85,69 @@ k mo@extends('layouts.app')
                         </div>
                         <div class="flex justify-between">
                             <span class="text-gray-400">Platform Fee</span>
-                            <span class="text-white">₦{{ number_format($order->platform_fee ?? 0, 2) }}</span>
+                            <span class="text-white">₦{{ number_format($order->platform_commission ?? 0, 2) }}</span>
                         </div>
                         <div class="border-t border-dark-700 pt-3 flex justify-between font-semibold">
                             <span class="text-white">Total</span>
                             <span class="text-green-400">₦{{ number_format($order->amount, 2) }}</span>
                         </div>
                     </div>
+
+                    @if(auth()->id() === $order->seller_id || auth()->id() === $order->buyer_id)
+                    <div class="mt-4 pt-4 border-t border-dark-700">
+                        <a href="{{ route('chat.open', ['type' => 'growth_service', 'referenceId' => $order->listing_id, 'participantId' => auth()->id() === $order->seller_id ? $order->buyer_id : $order->seller_id]) }}"
+                           class="w-full inline-flex items-center justify-center bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 py-2 rounded-lg transition-colors">
+                            <i class="fas fa-comments mr-2"></i>Go to Messages
+                        </a>
+                    </div>
+                    @endif
                 </div>
 
                 <!-- Seller Info -->
-                @if($order->listing && $order->listing->seller)
+                @if($order->seller)
                 <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4 lg:p-6 mb-6">
                     <h3 class="font-semibold text-white mb-4">Seller</h3>
                     <div class="flex items-center gap-3">
                         <div class="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold">
-                            {{ strtoupper(substr($order->listing->seller->name ?? 'U', 0, 1)) }}
+                            {{ strtoupper(substr($order->seller->name ?? 'U', 0, 1)) }}
                         </div>
                         <div>
-                            <p class="font-medium text-white">{{ $order->listing->seller->name ?? 'Unknown' }}</p>
+                            <p class="font-medium text-white">{{ $order->seller->name ?? 'Unknown' }}</p>
                             <p class="text-sm text-gray-400">Seller</p>
                         </div>
                     </div>
                 </div>
                 @endif
 
-                <!-- Actions -->
-                @if($order->status === 'pending' || $order->status === 'in_progress')
+                @if(auth()->id() === $order->seller_id && in_array($order->status, ['paid', 'in_progress']))
+                <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4 lg:p-6 space-y-3">
+                    <h3 class="font-semibold text-white mb-4">Submit Proof</h3>
+                    <form action="{{ route('growth.orders.proof', $order) }}" method="POST" class="delivery-form">
+                        @csrf
+                        <textarea name="notes" required minlength="10" placeholder="Proof / Delivery notes - describe what you've delivered" class="w-full mb-2 px-3 py-2 rounded bg-dark-800 border border-dark-700 text-gray-200 text-sm"></textarea>
+                        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg transition-colors">
+                            <i class="fas fa-paper-plane mr-2"></i>Submit Proof
+                        </button>
+                    </form>
+                </div>
+                @endif
+
+                @if(auth()->id() === $order->buyer_id && in_array($order->status, ['delivered', 'revision']))
                 <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4 lg:p-6">
-                    <h3 class="font-semibold text-white mb-4">Actions</h3>
+                    <h3 class="font-semibold text-white mb-4">Buyer Actions</h3>
                     <div class="space-y-3">
-                        @if($order->status === 'in_progress')
-                        <form action="{{ route('growth.orders.complete', $order) }}" method="POST">
+                        <form action="{{ route('growth.orders.approve', $order) }}" method="POST" class="action-form">
                             @csrf
                             <button type="submit" class="w-full bg-green-600 hover:bg-green-700 text-white py-2 rounded-lg transition-colors">
-                                <i class="fas fa-check mr-2"></i>Mark as Complete
+                                <i class="fas fa-check mr-2"></i>Approve Delivery
                             </button>
                         </form>
-                        @endif
-                        <form action="{{ route('growth.orders.cancel', $order) }}" method="POST">
+
+                        <form action="{{ route('growth.orders.revision', $order) }}" method="POST" class="action-form">
                             @csrf
-                            <button type="submit" class="w-full bg-red-600/20 hover:bg-red-600/30 text-red-400 py-2 rounded-lg transition-colors" onclick="return confirm('Are you sure you want to cancel this order?')">
-                                <i class="fas fa-times mr-2"></i>Cancel Order
+                            <input type="text" name="notes" required placeholder="Revision notes" class="w-full mb-2 px-3 py-2 rounded bg-dark-800 border border-dark-700 text-gray-200 text-sm">
+                            <button type="submit" class="w-full bg-yellow-600/20 hover:bg-yellow-600/30 text-yellow-400 py-2 rounded-lg transition-colors">
+                                <i class="fas fa-undo mr-2"></i>Request Revision
                             </button>
                         </form>
                     </div>
@@ -136,4 +157,28 @@ k mo@extends('layouts.app')
         </div>
     </div>
 </div>
+
+@push('scripts')
+<script>
+    document.querySelectorAll('.action-form, .delivery-form').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const response = await fetch(form.action, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                },
+                body: new FormData(form)
+            });
+            const data = await response.json();
+            if (data.success) {
+                window.location.reload();
+                return;
+            }
+            alert(data.message || 'Action failed.');
+        });
+    });
+</script>
+@endpush
 @endsection

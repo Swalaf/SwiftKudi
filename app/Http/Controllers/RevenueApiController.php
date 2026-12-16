@@ -14,6 +14,7 @@ class RevenueApiController extends Controller
             return response()->json(['error' => 'unauthorized'], 403);
         }
 
+        $request->validate(['from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d']);
         $from = $request->query('from', now()->subDays(30)->toDateString());
         $to = $request->query('to', now()->toDateString());
 
@@ -41,6 +42,7 @@ class RevenueApiController extends Controller
             return response()->json(['error' => 'unauthorized'], 403);
         }
 
+        $request->validate(['date'=>'nullable|date_format:Y-m-d']);
         $date = $request->query('date', now()->toDateString());
 
         // Per-gateway aggregates from revenue_reports

@@ -9,6 +9,8 @@ use App\Models\Wallet;
 use App\Repositories\TaskRepository;
 use App\Services\SwiftKudiService;
 use App\Services\TaskCreationService;
+use App\Services\TaskGateProgressService;
+use App\Services\NotificationManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Tests\TestCase;
@@ -52,11 +54,15 @@ class TaskCreationServiceTest extends TestCase
         // Create mock repositories
         $this->taskRepository = Mockery::mock(TaskRepository::class);
         $this->earnDeskService = Mockery::mock(SwiftKudiService::class);
+        $gateProgressService = Mockery::mock(TaskGateProgressService::class);
+        $notificationManager = Mockery::mock(NotificationManager::class);
 
         // Create the service with mocked dependencies
         $this->service = new TaskCreationService(
             $this->taskRepository,
-            $this->earnDeskService
+            $this->earnDeskService,
+            $gateProgressService,
+            $notificationManager
         );
 
         // Create a test user with wallet
@@ -150,11 +156,12 @@ class TaskCreationServiceTest extends TestCase
     public function test_get_category_config(): void
     {
         // Create some categories
-        TaskCategory::factory()->count(3)->create([
+        $categories = TaskCategory::factory()->count(3)->create([
             'task_type' => 'micro',
             'platform' => 'instagram',
             'is_active' => true,
         ]);
+        $this->taskRepository->shouldReceive('getCategories')->once()->andReturn($categories);
 
         $config = $this->service->getCategoryConfig();
 

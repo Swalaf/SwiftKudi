@@ -9,6 +9,7 @@ use App\Models\TaskCreationLog;
 use App\Models\User;
 use App\Notifications\TaskApproved;
 use App\Repositories\TaskRepository;
+use App\Services\TaskGateProgressService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -33,17 +34,33 @@ class TaskCreationService
     private $earnDeskService;
 
     /**
+     * @var TaskGateProgressService
+     */
+    private $gateProgressService;
+
+    /**
+     * @var NotificationManager
+     */
+    private $notificationManager;
+
+    /**
      * Create a new service instance.
      *
      * @param TaskRepository $taskRepository
      * @param SwiftKudiService $earnDeskService
+     * @param TaskGateProgressService $gateProgressService
+     * @param NotificationManager $notificationManager
      */
     public function __construct(
         TaskRepository $taskRepository,
-        SwiftKudiService $earnDeskService
+        SwiftKudiService $earnDeskService,
+        TaskGateProgressService $gateProgressService,
+        NotificationManager $notificationManager
     ) {
         $this->taskRepository = $taskRepository;
         $this->earnDeskService = $earnDeskService;
+        $this->gateProgressService = $gateProgressService;
+        $this->notificationManager = $notificationManager;
     }
 
     /**
@@ -61,6 +78,7 @@ class TaskCreationService
         string $idempotencyToken,
         Request $request
     ): array {
+        if (PlatformFeePayments::only()) return ['success'=>false,'message'=>'Pre-funded tasks are closed. Post a gig or job and agree payment directly.','status'=>409];
         // Check for existing pending request with same token (idempotency)
         $existingLog = $this->checkIdempotency($idempotencyToken, $user->id);
         
@@ -70,7 +88,7 @@ class TaskCreationService
                 return [
                     'task' => $existingLog->task,
                     'success' => true,
-                    'message' => 'Task created successfully (from previous request)',
+                    'message' => 'Your last task submission was already processed successfully.',
                     'status' => Response::HTTP_CREATED,
                     'existing' => true,
                 ];
@@ -101,13 +119,29 @@ class TaskCreationService
         );
 
         try {
+            // Ensure user wallet exists (activation is optional)
+            if (!$user->wallet) {
+                \App\Models\Wallet::firstOrCreate(
+                    ['user_id' => $user->id],
+                    [
+                        'withdrawable_balance' => 0,
+                        'promo_credit_balance' => 0,
+                        'total_earned' => 0,
+                        'total_spent' => 0,
+                        'pending_balance' => 0,
+                        'escrow_balance' => 0,
+                    ]
+                );
+                $user->refresh();
+            }
+
             // Validate user can create tasks
             if (!$user->canCreateTasks()) {
                 $this->logFailure($creationLog, 'User is not authorized to create tasks');
                 return [
                     'task' => null,
                     'success' => false,
-                    'message' => 'You are not authorized to create tasks. Please activate your wallet first.',
+                    'message' => 'You are not authorized to create tasks at the moment.',
                     'status' => Response::HTTP_FORBIDDEN,
                 ];
             }
@@ -163,22 +197,50 @@ class TaskCreationService
             }
 
             // Create the task using repository (transaction-safe)
-            $task = $this->taskRepository->create($data);
-
-            // Deduct from wallet if not a draft
-            if (!$isDraft) {
-                $this->deductFromWallet($user, $data['budget'], $task);
+            // Ensure required foreign key is always present.
+            $resolvedPlatform = !empty($data['platform']) ? $data['platform'] : ($category->platform ?? null);
+            if (empty($resolvedPlatform)) {
+                $this->logFailure($creationLog, 'Unable to resolve platform from selected category');
+                return [
+                    'task' => null,
+                    'success' => false,
+                    'message' => 'We could not determine the platform for the selected task type. Please reselect the task category and try again.',
+                    'status' => Response::HTTP_UNPROCESSABLE_ENTITY,
+                ];
             }
 
-            // Mark creation log as completed
-            $creationLog->markCompleted($task, [
-                'task_id' => $task->id,
-                'budget' => $task->budget,
-                'quantity' => $task->quantity,
+            $taskPayload = array_merge($data, [
+                'user_id' => $user->id,
+                'platform' => $resolvedPlatform,
             ]);
 
-            // Send notification
-            $this->sendTaskCreatedNotification($user, $task);
+            // Wrap all operations in a database transaction for safety
+            $task = DB::transaction(function () use ($taskPayload, $user, $data, $isDraft, $creationLog, $category) {
+                // Create the task
+                $task = $this->taskRepository->create($taskPayload);
+
+                // Deduct from wallet if not a draft
+                if (!$isDraft) {
+                    $this->deductFromWallet($user, $data['budget'], $task);
+                }
+
+                // Mark creation log as completed
+                $creationLog->markCompleted($task, [
+                    'task_id' => $task->id,
+                    'budget' => $task->budget,
+                    'quantity' => $task->quantity,
+                ]);
+
+                // Update user's task creation progress and check unlock status
+                if (!$isDraft && isset($data['budget']) && $data['budget'] > 0) {
+                    $this->gateProgressService->updateProgress($user, $data['budget']);
+                }
+
+                // Send notification
+                $this->sendTaskCreatedNotification($user, $task);
+
+                return $task;
+            });
 
             Log::info('Task created successfully', [
                 'task_id' => $task->id,
@@ -203,13 +265,37 @@ class TaskCreationService
 
             $this->logFailure($creationLog, $e->getMessage());
 
+            $errorMessage = $this->mapTaskCreationExceptionMessage($e->getMessage());
+
             return [
                 'task' => null,
                 'success' => false,
-                'message' => 'An error occurred while creating the task. Please try again.',
+                'message' => $errorMessage,
                 'status' => Response::HTTP_INTERNAL_SERVER_ERROR,
             ];
         }
+    }
+
+    /**
+     * Convert low-level exception text to clear user-facing messages.
+     */
+    protected function mapTaskCreationExceptionMessage(string $exceptionMessage): string
+    {
+        $message = strtolower($exceptionMessage);
+
+        if (str_contains($message, 'platform') && (str_contains($message, 'null') || str_contains($message, 'cannot be'))) {
+            return 'Please select a valid task type/category so we can detect the platform, then submit again.';
+        }
+
+        if (str_contains($message, 'category') && (str_contains($message, 'null') || str_contains($message, 'foreign key') || str_contains($message, 'constraint'))) {
+            return 'The selected task category is invalid or missing. Please reselect the task category and try again.';
+        }
+
+        if (str_contains($message, 'duplicate') || str_contains($message, 'unique')) {
+            return 'Your last submission was already received. Please refresh the page and submit again.';
+        }
+
+        return 'We could not create your task right now. Please review your details and try again.';
     }
 
     /**
@@ -426,12 +512,22 @@ class TaskCreationService
      */
     protected function checkWalletBalance(User $user, float $requiredAmount): array
     {
-        $wallet = $user->wallet;
+        $wallet = $user->wallet ?? \App\Models\Wallet::firstOrCreate(
+            ['user_id' => $user->id],
+            [
+                'withdrawable_balance' => 0,
+                'promo_credit_balance' => 0,
+                'total_earned' => 0,
+                'total_spent' => 0,
+                'pending_balance' => 0,
+                'escrow_balance' => 0,
+            ]
+        );
 
         if (!$wallet) {
             return [
                 'sufficient' => false,
-                'message' => 'Please activate your wallet first.',
+                'message' => 'Wallet setup incomplete. Please refresh and try again.',
                 'balance' => 0,
             ];
         }
@@ -496,7 +592,37 @@ class TaskCreationService
     protected function sendTaskCreatedNotification(User $user, Task $task): void
     {
         try {
-            $user->notify(new TaskApproved($task));
+            $this->notificationManager->notify(
+                NotificationManager::EVENT_TASK_CREATED,
+                $user,
+                [
+                    'task_id' => $task->id,
+                    'task_title' => $task->title,
+                    'action_url' => route('tasks.show', $task),
+                ]
+            );
+
+            User::query()
+                ->where('id', '!=', $user->id)
+                ->where(function ($query) {
+                    $query->where('is_admin', false)
+                        ->orWhereNull('admin_role_id');
+                })
+                ->chunkById(200, function ($workers) use ($task) {
+                    foreach ($workers as $worker) {
+                        $this->notificationManager->notify(
+                            NotificationManager::EVENT_TASK_BUNDLE_AVAILABLE,
+                            $worker,
+                            [
+                                'task_id' => $task->id,
+                                'task_title' => $task->title,
+                                'bundle_name' => $task->title,
+                                'price' => $task->total_budget ?? 0,
+                                'action_url' => route('tasks.show', $task),
+                            ]
+                        );
+                    }
+                });
         } catch (\Exception $e) {
             Log::warning('Failed to send task creation notification', [
                 'user_id' => $user->id,

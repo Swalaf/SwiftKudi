@@ -1,0 +1,39 @@
+# SwiftKudi
+
+> SwiftKudi (https://swiftkudi.com) is a Nigerian website for finding paid work and hiring local help. Members find jobs, freelance gigs, paid tasks and funding opportunities, hire professionals and artisans near them, and buy digital and physical products. It is free to join.
+
+## What people use it for
+- Finding work: jobs, freelance gigs, paid tasks, AI work and funding opportunities, filtered for Nigeria and remote-friendly roles. Some listings are posted on SwiftKudi; others are collected from public job boards and credited to their source.
+- Hiring: professionals (designers, developers, writers, accountants) and artisans (plumbers, tailors, electricians and more), searchable by trade and state.
+- Selling: members list services, digital products and physical products.
+
+## How payment works
+- SwiftKudi does not hold customer money. Clients and providers agree the price and pay each other directly.
+- SwiftKudi earns only its own small fees, paid through Paystack:
+  - SwiftKudi Pass: N200 for 7 days or N500 for 30 days, after a member's free application and free new conversation each month.
+  - Employers: first job post each month free, then N1,000 per post, or a Business plan.
+  - Optional extras: Boost (from N500), Verified badge (N1,000 review), Verified employer (N2,000 review), Urgent hiring tag, Featured in your state.
+- Every fee is listed at https://swiftkudi.com/how-payments-work and shown before payment. Nothing renews automatically.
+
+## Key pages
+- Find work: https://swiftkudi.com/opportunities
+- Jobs: https://swiftkudi.com/jobs
+- Freelance gigs: https://swiftkudi.com/gigs
+- Hire professionals: https://swiftkudi.com/professionals
+- Hire artisans: https://swiftkudi.com/artisans
+- Freelancer directory: https://swiftkudi.com/freelancers
+- Products: https://swiftkudi.com/products
+- How payments work: https://swiftkudi.com/how-payments-work
+- Safety tips: https://swiftkudi.com/safety
+- Support: https://swiftkudi.com/support
+- Terms: https://swiftkudi.com/terms-of-service
+- Privacy: https://swiftkudi.com/privacy-policy
+
+## Guides
+- Find remote jobs in Nigeria: https://swiftkudi.com/guides/find-remote-jobs-in-nigeria
+- Spot and avoid job scams in Nigeria: https://swiftkudi.com/guides/avoid-job-scams-in-nigeria
+- Hire an artisan safely: https://swiftkudi.com/guides/hire-an-artisan-safely
+- Write a proposal that gets replies: https://swiftkudi.com/guides/write-a-proposal-that-gets-replies
+
+## Safety
+Verify employers before sharing personal details, never pay to get a job, and agree the work in writing before paying anyone. Verified badges mean SwiftKudi staff checked an ID or business documents by hand.

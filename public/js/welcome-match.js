@@ -1,0 +1,4 @@
+(()=>{'use strict';const dialog=document.querySelector('[data-welcome-match]');if(!dialog||typeof dialog.showModal!=='function')return;const key='swiftkudi-welcome-matching-v1';let seen=false;try{seen=sessionStorage.getItem(key)==='seen';}catch(e){}if(seen||location.hash||new URLSearchParams(location.search).has('view'))return;
+function close(){dialog.close();document.querySelector('.sf-match-entry a')?.focus({preventScroll:true});}
+dialog.querySelectorAll('[data-welcome-close]').forEach(button=>button.addEventListener('click',close));dialog.addEventListener('click',event=>{if(event.target===dialog){const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)close();}});dialog.showModal();try{sessionStorage.setItem(key,'seen');}catch(e){}
+})();

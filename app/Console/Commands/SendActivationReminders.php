@@ -3,13 +3,23 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
-use App\Notifications\ActivationReminder;
+use App\Services\OnboardingSettingsService;
+use App\Services\NotificationManager;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
 class SendActivationReminders extends Command
 {
+    protected OnboardingSettingsService $onboardingSettings;
+    protected NotificationManager $notificationManager;
+
+    public function __construct(OnboardingSettingsService $onboardingSettings, NotificationManager $notificationManager)
+    {
+        parent::__construct();
+        $this->onboardingSettings = $onboardingSettings;
+        $this->notificationManager = $notificationManager;
+    }
     /**
      * The name and signature of the console command.
      *
@@ -30,6 +40,15 @@ class SendActivationReminders extends Command
     public function handle(): int
     {
         $this->info('Starting activation reminder process...');
+
+        // Only remind earners, and only while the earner account type requires activation
+        // (the same per-type setting the onboarding gate uses).
+        // With deferred activation the fee comes out of earnings at the first withdrawal,
+        // so there is nothing to remind people to pay.
+        if (!$this->onboardingSettings::isActivationRequiredUpfront('earner')) {
+            $this->info('Earner activation is not required upfront; no reminders sent.');
+            return Command::SUCCESS;
+        }
 
         $now = Carbon::now();
 
@@ -55,7 +74,9 @@ class SendActivationReminders extends Command
 
         $users = User::where('created_at', '>=', $threshold)
             ->where('created_at', '<', $now->copy()->subHours(5)->subMinute())
-            ->where('wallet_balance', '<', config('swiftkudi.activation_fee', 1000))
+            ->where('account_type', 'earner')
+            ->where('activation_paid', false)
+            ->whereDoesntHave('wallet', fn ($wallet) => $wallet->where('is_activated', true))
             ->whereDoesntHave('notifications', function ($query) {
                 $query->where('type', 'activation_reminder');
             })
@@ -65,7 +86,14 @@ class SendActivationReminders extends Command
 
         foreach ($users as $user) {
             try {
-                $user->notify(new ActivationReminder('first'));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_ACTIVATION_REMINDER,
+                    $user,
+                    [
+                        'reminder_type' => 'first',
+                        'action_url' => route('wallet.activate'),
+                    ]
+                );
                 Log::info("First activation reminder sent to user {$user->id}");
             } catch (\Exception $e) {
                 Log::error("Failed to send first reminder to user {$user->id}: {$e->getMessage()}");
@@ -82,7 +110,9 @@ class SendActivationReminders extends Command
 
         $users = User::where('created_at', '>=', $threshold)
             ->where('created_at', '<', $now->copy()->subHours(23)->subMinute())
-            ->where('wallet_balance', '<', config('swiftkudi.activation_fee', 1000))
+            ->where('account_type', 'earner')
+            ->where('activation_paid', false)
+            ->whereDoesntHave('wallet', fn ($wallet) => $wallet->where('is_activated', true))
             ->whereHas('notifications', function ($query) {
                 $query->where('type', 'activation_reminder')
                     ->where('data', 'LIKE', '%"reminder_type":"first"%');
@@ -97,7 +127,14 @@ class SendActivationReminders extends Command
 
         foreach ($users as $user) {
             try {
-                $user->notify(new ActivationReminder('second'));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_ACTIVATION_REMINDER,
+                    $user,
+                    [
+                        'reminder_type' => 'second',
+                        'action_url' => route('wallet.activate'),
+                    ]
+                );
                 Log::info("Second activation reminder sent to user {$user->id}");
             } catch (\Exception $e) {
                 Log::error("Failed to send second reminder to user {$user->id}: {$e->getMessage()}");
@@ -114,7 +151,9 @@ class SendActivationReminders extends Command
 
         $users = User::where('created_at', '>=', $threshold)
             ->where('created_at', '<', $now->copy()->subHours(47)->subMinute())
-            ->where('wallet_balance', '<', config('swiftkudi.activation_fee', 1000))
+            ->where('account_type', 'earner')
+            ->where('activation_paid', false)
+            ->whereDoesntHave('wallet', fn ($wallet) => $wallet->where('is_activated', true))
             ->whereHas('notifications', function ($query) {
                 $query->where('type', 'activation_reminder')
                     ->where('data', 'LIKE', '%"reminder_type":"second"%');
@@ -129,7 +168,14 @@ class SendActivationReminders extends Command
 
         foreach ($users as $user) {
             try {
-                $user->notify(new ActivationReminder('third'));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_ACTIVATION_REMINDER,
+                    $user,
+                    [
+                        'reminder_type' => 'third',
+                        'action_url' => route('wallet.activate'),
+                    ]
+                );
                 Log::info("Third activation reminder sent to user {$user->id}");
             } catch (\Exception $e) {
                 Log::error("Failed to send third reminder to user {$user->id}: {$e->getMessage()}");

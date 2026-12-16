@@ -1,0 +1,23 @@
+{
+    "name": "SwiftKudi: jobs, gigs and local help",
+    "short_name": "SwiftKudi",
+    "description": "Find work, hire trusted people near you, and earn from paid tasks, with payments protected by escrow.",
+    "id": "/",
+    "start_url": "/?source=app",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#111a2e",
+    "theme_color": "#111a2e",
+    "lang": "en-NG",
+    "icons": [
+        {"src": "/icons/icon-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/icons/icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": "/icons/icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    ],
+    "categories": ["business", "productivity", "lifestyle"],
+    "shortcuts": [
+        {"name": "Find work", "url": "/opportunities?source=app", "icons": [{"src": "/icons/icon-192.png?v=3", "sizes": "192x192"}]},
+        {"name": "Hire help", "url": "/opportunities?type=hire&source=app", "icons": [{"src": "/icons/icon-192.png?v=3", "sizes": "192x192"}]},
+        {"name": "Messages", "url": "/chat", "icons": [{"src": "/icons/icon-192.png?v=3", "sizes": "192x192"}]}
+    ]
+}

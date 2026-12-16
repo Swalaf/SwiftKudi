@@ -226,52 +226,52 @@ class MarketplaceController extends Controller
             'professional_services' => [
                 'name' => 'Professional Services',
                 'description' => 'Enable professional services marketplace',
-                'enabled' => system_setting('professional_services_enabled', true),
+                'enabled' => \App\Models\SystemSetting::get('professional_services_enabled', true),
             ],
             'growth_marketplace' => [
                 'name' => 'Growth Marketplace',
                 'description' => 'Enable growth services and backlinks marketplace',
-                'enabled' => system_setting('growth_marketplace_enabled', true),
+                'enabled' => \App\Models\SystemSetting::get('growth_marketplace_enabled', true),
             ],
             'digital_products' => [
                 'name' => 'Digital Products',
                 'description' => 'Enable digital products marketplace',
-                'enabled' => system_setting('digital_products_enabled', true),
+                'enabled' => \App\Models\SystemSetting::get('digital_products_enabled', true),
             ],
             'job_board' => [
                 'name' => 'Job Board',
                 'description' => 'Enable job board feature',
-                'enabled' => system_setting('job_board_enabled', false),
+                'enabled' => \App\Models\SystemSetting::get('job_board_enabled', false),
             ],
             'boost_system' => [
                 'name' => 'Boost System',
                 'description' => 'Enable task/service boosting',
-                'enabled' => system_setting('boost_system_enabled', false),
+                'enabled' => \App\Models\SystemSetting::get('boost_system_enabled', false),
             ],
             'subscriptions' => [
                 'name' => 'Subscriptions',
                 'description' => 'Enable premium subscriptions',
-                'enabled' => system_setting('subscriptions_enabled', false),
+                'enabled' => \App\Models\SystemSetting::get('subscriptions_enabled', false),
             ],
             'user_verification' => [
                 'name' => 'User Verification',
                 'description' => 'Enable multi-level user verification',
-                'enabled' => system_setting('user_verification_enabled', false),
+                'enabled' => \App\Models\SystemSetting::get('user_verification_enabled', false),
             ],
             'referral_system' => [
                 'name' => 'Referral System',
                 'description' => 'Enable referral bonus system',
-                'enabled' => system_setting('referral_system_enabled', true),
+                'enabled' => \App\Models\SystemSetting::get('referral_system_enabled', true),
             ],
             'escrow_system' => [
                 'name' => 'Escrow System',
                 'description' => 'Enable escrow payments',
-                'enabled' => system_setting('escrow_system_enabled', true),
+                'enabled' => \App\Models\SystemSetting::get('escrow_system_enabled', true),
             ],
             'real_time_chat' => [
                 'name' => 'Real-time Chat',
                 'description' => 'Enable messaging between users',
-                'enabled' => system_setting('real_time_chat_enabled', true),
+                'enabled' => \App\Models\SystemSetting::get('real_time_chat_enabled', true),
             ],
         ];
 
@@ -284,12 +284,12 @@ class MarketplaceController extends Controller
     public function toggleFeature(Request $request)
     {
         $request->validate([
-            'feature' => 'required|string',
+            'feature' => 'required|in:professional_services,growth_marketplace,digital_products,job_board,boost_system,subscriptions,user_verification,referral_system,escrow_system,real_time_chat',
             'enabled' => 'required|boolean',
         ]);
 
         $featureKey = $request->feature . '_enabled';
-        system_setting($featureKey, $request->enabled);
+        \App\Models\SystemSetting::set($featureKey, $request->boolean('enabled'), 'general', 'boolean');
 
         $status = $request->enabled ? 'enabled' : 'disabled';
 

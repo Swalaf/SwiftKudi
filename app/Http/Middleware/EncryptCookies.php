@@ -12,6 +12,7 @@ class EncryptCookies extends Middleware
      * @var array<int, string>
      */
     protected $except = [
-        //
+        // Browser timezone set by the layout script; only used to suggest a discovery country.
+        'sk_tz',
     ];
 }

@@ -8,8 +8,10 @@ use App\Models\Withdrawal;
 use App\Models\WalletLedger;
 use App\Models\User;
 use App\Models\Referral;
+use App\Models\SystemSetting;
 use App\Services\SwiftKudiService;
 use App\Services\RevenueAggregator;
+use App\Services\NotificationManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -18,10 +20,12 @@ use Illuminate\Support\Facades\Log;
 class WalletController extends Controller
 {
     protected $earnDeskService;
+    protected NotificationManager $notificationManager;
 
-    public function __construct(SwiftKudiService $earnDeskService)
+    public function __construct(SwiftKudiService $earnDeskService, NotificationManager $notificationManager)
     {
         $this->earnDeskService = $earnDeskService;
+        $this->notificationManager = $notificationManager;
     }
 
     /**
@@ -83,12 +87,19 @@ class WalletController extends Controller
             'total_earned' => $wallet->total_earned,
             'total_spent' => $wallet->total_spent,
             'pending_balance' => $wallet->pending_balance,
-            'can_withdraw' => $user->canWithdraw(),
+            'can_withdraw' => $user instanceof User ? $user->canWithdraw() : false,
             'minimum_withdrawal' => User::getMinimumWithdrawal(),
         ];
 
+        // Only block the wallet when the owner has switched activation back to upfront.
+        $needsUpfrontActivation = !$wallet->is_activated
+            && \App\Services\OnboardingSettingsService::isActivationRequiredUpfront($user->account_type ?? 'earner');
+        $pendingActivationFee = $user instanceof User ? $user->pendingActivationFee() : 0;
+
         return view('wallet.index', compact(
             'wallet',
+            'needsUpfrontActivation',
+            'pendingActivationFee',
             'transactions',
             'recentTransactions',
             'withdrawals',
@@ -131,8 +142,12 @@ class WalletController extends Controller
         }
 
         $isActivated = $wallet->is_activated ?? false;
-        $activationFee = User::getActivationFee();
-        $referredActivationFee = User::getReferredActivationFee();
+        
+        // Use centralized onboarding settings based on account type
+        $accountType = $user->account_type ?? 'earner';
+        $onboardingSettings = app(\App\Services\OnboardingSettingsService::class);
+        $activationFeeEnabled = $onboardingSettings::isActivationRequired($accountType);
+        $activationFee = $onboardingSettings::getActivationFee($accountType);
 
         // Check if user was referred. Prefer explicit referred_by relation but fall back to Referral records
         $referredBy = $user->referredBy;
@@ -155,46 +170,76 @@ class WalletController extends Controller
             }
         }
 
-        $actualFee = $referredBy ? $referredActivationFee : $activationFee;
+        // Calculate fee with referral discount
+        $actualFee = $activationFee;
+        if ($referredBy && $activationFee > 0) {
+            $discount = SystemSetting::getNumber('referred_activation_discount', 0);
+            $multiplier = SystemSetting::getNumber('referred_activation_multiplier', 1.0);
+            $actualFee = max(0, ($activationFee * $multiplier) - $discount);
+        }
+        
+        // Legacy support variable
+        $isEarner = $accountType === 'earner';
 
         return view('wallet.activate', compact(
             'wallet',
             'isActivated',
             'activationFee',
-            'referredActivationFee',
             'actualFee',
-            'referredBy'
+            'referredBy',
+            'activationFeeEnabled',
+            'isEarner'
         ));
     }
 
     /**
-     * Process activation
+     * Process activation with idempotency
      */
     public function processActivation(Request $request)
     {
         $user = $request->user() ?? Auth::user();
-        // Determine referrer: use relation first, then fallback to Referral record if present
-        $referrer = $user->referredBy;
-        if (!$referrer) {
-            $referralRecord = Referral::where('referred_user_id', $user->id)
-                ->orWhere('referred_email', $user->email)
-                ->first();
-
-            // also check session code as a last resort
-            if (!$referralRecord) {
-                $sessionCode = session('referral_code');
-                if ($sessionCode) {
-                    $referralRecord = Referral::where('referral_code', $sessionCode)->first();
-                }
+        
+        // Generate idempotency key for this activation request
+        $idempotencyKey = 'wallet_activation_' . $user->id . '_' . date('Ymd');
+        
+        // Check if this request was already processed
+        $existingRecord = \App\Models\IdempotencyKey::where('key', $idempotencyKey)
+            ->where('user_id', $user->id)
+            ->first();
+        
+        if ($existingRecord && $existingRecord->response_status) {
+            // Return cached response
+            if ($existingRecord->response_status === 'success') {
+                return redirect()->route('dashboard')
+                    ->with('success', $existingRecord->response_body['message'] ?? 'Account already activated.');
             }
-
-            if ($referralRecord) {
-                $referrer = $referralRecord->user;
-            }
+            return redirect()->route('wallet.activate')
+                ->with('error', $existingRecord->response_body['message'] ?? 'Activation already processed.');
         }
+
+        $referrer = $this->resolveReferrer($user);
 
         try {
             $result = $this->earnDeskService->activateUser($user, $referrer);
+            
+            // Store result for idempotency
+            if ($existingRecord) {
+                $existingRecord->markAsProcessed(
+                    $result['success'] ? 'success' : 'failed',
+                    $result
+                );
+            } else {
+                \App\Models\IdempotencyKey::create([
+                    'key' => $idempotencyKey,
+                    'user_id' => $user->id,
+                    'entity_type' => 'wallet_activation',
+                    'method' => 'POST',
+                    'request_hash' => ['user_id' => $user->id, 'referrer_id' => $referrer?->id],
+                    'response_status' => $result['success'] ? 'success' : 'failed',
+                    'response_body' => $result,
+                    'expires_at' => now()->addDays(30),
+                ]);
+            }
         } catch (\Exception $e) {
             Log::error('Activation failed', [
                 'error' => $e->getMessage(),
@@ -202,6 +247,12 @@ class WalletController extends Controller
                 'line' => $e->getLine(),
                 'trace' => $e->getTraceAsString()
             ]);
+            
+            // Mark as failed in idempotency store
+            if ($existingRecord) {
+                $existingRecord->markAsProcessed('failed', ['error' => $e->getMessage()]);
+            }
+            
             return redirect()->route('wallet.activate')
                 ->with('error', 'Activation failed: ' . $e->getMessage())
                 ->withInput();
@@ -210,11 +261,12 @@ class WalletController extends Controller
         if ($result['success']) {
             // Check if mandatory task creation gate is enabled
             $gateEnabled = \App\Models\SystemSetting::get('mandatory_task_creation_enabled', true);
-            
+            if($user->account_type === 'task_creator' && $gateEnabled) {
             if ($gateEnabled) {
                 // Redirect to start-your-journey page for new activation
                 return redirect()->route('start-your-journey')
-                    ->with('success', $result['message'] . ' Now create your first campaign to unlock earning!');
+                    ->with('success', $result['message'] . ' Now create your first campaign to unlock task creation!');
+            }
             }
             
             return redirect()->route('dashboard')
@@ -230,6 +282,45 @@ class WalletController extends Controller
         return redirect()->route('wallet.activate')
             ->with('error', $result['message'])
             ->withInput();
+    }
+
+    /** Who referred this member: the relation first, then a Referral record or the session code. */
+    protected function resolveReferrer(User $user): ?User
+    {
+        $referrer = $user->referredBy;
+        if ($referrer) {
+            return $referrer;
+        }
+
+        $referralRecord = Referral::where('referred_user_id', $user->id)
+            ->orWhere('referred_email', $user->email)
+            ->first();
+
+        if (!$referralRecord && ($sessionCode = session('referral_code'))) {
+            $referralRecord = Referral::where('referral_code', $sessionCode)->first();
+        }
+
+        return $referralRecord?->user;
+    }
+
+    /**
+     * Skip activation and continue using platform with limited features.
+     */
+    public function skipActivation(Request $request)
+    {
+        session([
+            'activation_skipped_at' => now()->toDateTimeString(),
+            'activation_skip_notice_dismissed' => true,
+        ]);
+
+        $redirectTo = $request->input('redirect_to');
+        if (!$redirectTo || !filter_var($redirectTo, FILTER_VALIDATE_URL)) {
+            return redirect()->route('dashboard')
+                ->with('info', 'You can continue without activation. Activate anytime to unlock withdrawals and full earning access.');
+        }
+
+        return redirect()->to($redirectTo)
+            ->with('info', 'You can continue without activation. Activate anytime to unlock withdrawals and full earning access.');
     }
 
     /**
@@ -261,62 +352,23 @@ class WalletController extends Controller
             return view('wallet.deposit', compact('wallet'));
         }
 
-        // Handle POST request - process deposit
+        // Handle POST request - redirect to payment gateway
         $request->validate([
             'amount' => 'required|numeric|min:100',
         ]);
 
-        // For demo, simulate successful deposit
-        $wallet->addWithdrawable($request->amount, 'deposit');
-
-        // Create transaction
-        Transaction::create([
-            'wallet_id' => $wallet->id,
-            'user_id' => $user->id,
-            'type' => Transaction::TYPE_DEPOSIT,
-            'amount' => $request->amount,
-            'currency' => 'NGN',
-            'status' => 'completed',
-            'description' => 'Wallet deposit (Demo)',
-            'reference' => Transaction::generateReference('DEP'),
-        ]);
-
-        // Create ledger entry
-        WalletLedger::createEntry(
-            $wallet,
-            WalletLedger::TYPE_DEPOSIT,
-            $request->amount,
-            $wallet->withdrawable_balance - $request->amount,
-            $wallet->withdrawable_balance,
-            $wallet->promo_credit_balance,
-            $wallet->promo_credit_balance,
-            'Wallet deposit',
-            'deposit',
-            null
-        );
-
-        Log::info('Deposit processed', [
-            'user_id' => $user->id,
-            'amount' => $request->amount,
-        ]);
-
-        // Auto-aggregate revenue for today
-        RevenueAggregator::aggregateForDate(now()->toDateString());
-
-        // Check if user has a pending task creation (redirect after deposit success)
-        $redirectRoute = session('deposit_success_redirect');
-        
-        if ($redirectRoute && $redirectRoute === route('tasks.create.resume')) {
-            // Don't clear the task_creation_data here - the resume method needs it
-            // Only clear the redirect flag
-            session()->forget('deposit_success_redirect');
-            
-            return redirect($redirectRoute)
-                ->with('success', '💰 Deposit of ₦' . number_format($request->amount, 2) . ' successful! Your form is ready to submit.');
+        // Store deposit context for redirect after payment
+        if ($redirectRoute = session('deposit_success_redirect')) {
+            session(['payment_success_redirect' => $redirectRoute]);
+        } elseif (session()->has('task_creation_data')) {
+            session(['payment_success_redirect' => route('tasks.create.resume')]);
         }
 
-        return redirect()->route('wallet.index')
-            ->with('success', 'Deposit of ₦' . number_format($request->amount, 2) . ' successful!');
+        // Redirect to payment initialization
+        return redirect()->route('payment.initialize', [
+            'amount' => $request->amount,
+            'currency' => $request->input('currency', 'NGN'),
+        ]);
     }
 
     /**
@@ -333,12 +385,14 @@ class WalletController extends Controller
         }
 
         $minimumWithdrawal = User::getMinimumWithdrawal();
-        $canWithdraw = $user->canWithdraw();
+        $canWithdraw = $user instanceof User ? $user->canWithdraw() : false;
+        $pendingActivationFee = $user instanceof User ? $user->pendingActivationFee() : 0;
 
         return view('wallet.withdraw', compact(
             'wallet',
             'minimumWithdrawal',
-            'canWithdraw'
+            'canWithdraw',
+            'pendingActivationFee'
         ));
     }
 
@@ -354,13 +408,77 @@ class WalletController extends Controller
         ]);
 
         $user = Auth::user();
+        if (!$user instanceof User) {
+            return redirect()->route('login')->with('error', 'Authentication required.');
+        }
+
+        $wallet = $user->wallet;
+        if (!$wallet) {
+            return redirect()->route('wallet.index')->with('error', 'Wallet not found');
+        }
+
+        if (!$user->canWithdraw()) {
+            $fee = $user->pendingActivationFee();
+            return redirect()->route('wallet.withdraw')->with('error', $fee > 0
+                ? 'Your first withdrawal needs ₦' . number_format(User::getMinimumWithdrawal() + $fee) . ' in your wallet: the minimum withdrawal plus the one-time ₦' . number_format($fee) . ' activation.'
+                : 'You are not eligible to withdraw yet.');
+        }
+
+        // Deferred activation: the one-time fee is taken from earnings now, before the payout,
+        // through the same activation path (referral rewards included).
+        if (!$wallet->is_activated) {
+            $fee = $user->pendingActivationFee();
+            // The fee uses promo credit first, then withdrawable balance.
+            $availableAfterFee = (float) $wallet->withdrawable_balance - max(0, $fee - (float) $wallet->promo_credit_balance);
+            if ((float) $request->amount > $availableAfterFee) {
+                return redirect()->route('wallet.withdraw')->withInput()->with('error',
+                    'After the one-time ₦' . number_format($fee) . ' activation you can withdraw up to ₦' . number_format(max(0, $availableAfterFee), 2) . '.');
+            }
+
+            $activation = $this->earnDeskService->activateUser($user, $this->resolveReferrer($user));
+            if (empty($activation['success'])) {
+                return redirect()->route('wallet.withdraw')->with('error', $activation['message'] ?? 'We could not complete your account activation. Please try again.');
+            }
+            $wallet->refresh();
+        }
+
         $amount = floatval($request->amount);
         $method = $request->method;
         $instant = $request->boolean('instant', false);
 
-        $result = $this->earnDeskService->processWithdrawal($user, $amount, $method, $instant);
+        $result = $wallet->processWithdrawal($amount, $instant, $method);
 
         if ($result['success']) {
+            $withdrawalId = (int) ($result['withdrawal_id'] ?? 0);
+            $withdrawal = $withdrawalId > 0 ? \App\Models\Withdrawal::find($withdrawalId) : null;
+
+            $this->notificationManager->notify(
+                NotificationManager::EVENT_WITHDRAWAL_REQUESTED,
+                $user,
+                [
+                    'withdrawal_id' => $withdrawalId,
+                    'amount' => $result['formatted']['amount'] ?? ('₦' . number_format($result['amount'] ?? 0, 2)),
+                    'net_amount' => $result['formatted']['net'] ?? ('₦' . number_format($result['net_amount'] ?? 0, 2)),
+                    'method' => strtoupper($method),
+                    'action_url' => route('wallet.index'),
+                ]
+            );
+
+            $threshold = (float) \App\Models\SystemSetting::getNumber('large_withdrawal_threshold', 50000);
+            $largeWithdrawalAlertEnabled = \App\Models\SystemSetting::getBool('notify_large_withdrawal', true);
+            if ($largeWithdrawalAlertEnabled && $withdrawal && (float) $withdrawal->amount >= $threshold) {
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_LARGE_WITHDRAWAL_ALERT,
+                    null, // null user means notify admins
+                    [
+                        'withdrawal_id' => $withdrawal->id,
+                        'user_id' => $user->id,
+                        'amount' => '₦' . number_format((float) $withdrawal->amount, 2),
+                        'action_url' => route('admin.withdrawals'),
+                    ]
+                );
+            }
+
             return redirect()->route('wallet.index')
                 ->with('success', $result['message'] . ' Net amount: ₦' . number_format($result['net_amount'], 2));
         }
@@ -470,15 +588,25 @@ class WalletController extends Controller
     public function escrow()
     {
         $user = auth()->user();
-        
-        // Get escrow transactions where user is payer or payee
-        $escrowTransactions = \App\Models\EscrowTransaction::where('payer_id', $user->id)
+
+        $escrows = \App\Models\EscrowTransaction::with(['payer', 'payee', 'order'])
+            ->where('payer_id', $user->id)
             ->orWhere('payee_id', $user->id)
             ->orderBy('created_at', 'desc')
             ->paginate(15);
-        
+
+        $totalInEscrow = \App\Models\EscrowTransaction::where('payer_id', $user->id)
+            ->whereIn('status', [\App\Models\EscrowTransaction::STATUS_PENDING, \App\Models\EscrowTransaction::STATUS_FUNDED])
+            ->sum('total_amount');
+
+        $totalReleased = \App\Models\EscrowTransaction::where('payee_id', $user->id)
+            ->where('status', \App\Models\EscrowTransaction::STATUS_RELEASED)
+            ->sum('amount');
+
         return view('escrow.index', [
-            'transactions' => $escrowTransactions,
+            'escrows' => $escrows,
+            'totalInEscrow' => $totalInEscrow,
+            'totalReleased' => $totalReleased,
         ]);
     }
 }

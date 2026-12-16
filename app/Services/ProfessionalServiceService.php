@@ -12,11 +12,21 @@ use App\Models\ServiceProviderProfile;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\SystemSetting;
+use App\Services\MarketplaceService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class ProfessionalServiceService
 {
+    protected NotificationManager $notificationManager;
+    protected MarketplaceService $marketplaceService;
+
+    public function __construct(NotificationManager $notificationManager, MarketplaceService $marketplaceService)
+    {
+        $this->notificationManager = $notificationManager;
+        $this->marketplaceService = $marketplaceService;
+    }
+
     /**
      * Get commission rate from settings
      */
@@ -32,12 +42,24 @@ class ProfessionalServiceService
     {
         try {
             return DB::transaction(function () use ($user, $data) {
-                // Verify user has wallet
+                // Ensure user has wallet (activation is optional)
                 if (!$user->wallet) {
-                    return ['success' => false, 'message' => 'Please activate your wallet first'];
+                    Wallet::firstOrCreate(
+                        ['user_id' => $user->id],
+                        [
+                            'withdrawable_balance' => 0,
+                            'promo_credit_balance' => 0,
+                            'total_earned' => 0,
+                            'total_spent' => 0,
+                            'pending_balance' => 0,
+                            'escrow_balance' => 0,
+                        ]
+                    );
+                    $user->refresh();
                 }
 
                 $service = ProfessionalService::create([
+                    'provider_kind' => $data['provider_kind'] ?? $user->freelancerProfile?->provider_kind ?? 'professional',
                     'user_id' => $user->id,
                     'title' => $data['title'],
                     'description' => $data['description'],
@@ -82,18 +104,34 @@ class ProfessionalServiceService
     {
         try {
             return DB::transaction(function () use ($buyer, $serviceId, $addonIds, $requirements) {
-                $service = ProfessionalService::findOrFail($serviceId);
+                $service = ProfessionalService::with('seller')->findOrFail($serviceId);
 
                 // Verify service is active
                 if ($service->status !== ProfessionalService::STATUS_ACTIVE) {
                     return ['success' => false, 'message' => 'This service is not available'];
                 }
 
-                // Verify buyer has sufficient balance
-                $wallet = $buyer->wallet;
-                if (!$wallet) {
-                    return ['success' => false, 'message' => 'Please activate your wallet first'];
+                // Verify seller exists
+                if (!$service->seller) {
+                    return ['success' => false, 'message' => 'Service seller not found'];
                 }
+
+                if ($service->user_id === $buyer->id) {
+                    return ['success' => false, 'message' => 'You cannot order your own service.'];
+                }
+
+                // Verify buyer has sufficient balance
+                $wallet = $buyer->wallet ?? Wallet::firstOrCreate(
+                    ['user_id' => $buyer->id],
+                    [
+                        'withdrawable_balance' => 0,
+                        'promo_credit_balance' => 0,
+                        'total_earned' => 0,
+                        'total_spent' => 0,
+                        'pending_balance' => 0,
+                        'escrow_balance' => 0,
+                    ]
+                );
 
                 // Calculate totals
                 $servicePrice = $service->price;
@@ -116,18 +154,16 @@ class ProfessionalServiceService
                 $commission = round($totalAmount * ($commissionRate / 100), 2);
                 $sellerPayout = $totalAmount - $commission;
 
-                // Check balance
-                if ($wallet->withdrawable_balance < $totalAmount) {
+                // Check balance across withdrawable and promo credit
+                $availableBalance = ($wallet->withdrawable_balance ?? 0) + ($wallet->promo_credit_balance ?? 0);
+                if ($availableBalance < $totalAmount) {
                     return [
                         'success' => false,
                         'message' => 'Insufficient balance',
                         'required' => $totalAmount,
-                        'available' => $wallet->withdrawable_balance,
+                        'available' => $availableBalance,
                     ];
                 }
-
-                // Deduct from buyer's wallet and hold in escrow
-                $wallet->deductWithdrawable($totalAmount, 'service_order_' . $serviceId);
 
                 // Create order
                 $order = ProfessionalServiceOrder::create([
@@ -149,11 +185,25 @@ class ProfessionalServiceService
                 $currentCommission = (float) SystemSetting::get('total_professional_commission', 0);
                 SystemSetting::set('total_professional_commission', $currentCommission + $commission);
 
+                $escrowResult = $this->marketplaceService->holdInEscrow(
+                    $buyer,
+                    $service->seller,
+                    $totalAmount,
+                    $commission,
+                    $order,
+                    'Professional service order #' . $order->id
+                );
+
+                if (!$escrowResult['success']) {
+                    throw new \Exception($escrowResult['message'] ?? 'Failed to hold funds in escrow');
+                }
+
                 return [
                     'success' => true,
                     'message' => 'Order placed! Funds held in escrow.',
                     'order' => $order,
                     'escrow_amount' => $totalAmount,
+                    'escrow_transaction' => $escrowResult['escrow_transaction'] ?? null,
                 ];
             });
         } catch (\Exception $e) {
@@ -186,6 +236,20 @@ class ProfessionalServiceService
                     'delivered_at' => now(),
                 ]);
 
+                // Notify buyer that service has been delivered
+                $buyer = User::find($order->buyer_id);
+                if ($buyer) {
+                    $this->notificationManager->notify(
+                        NotificationManager::EVENT_SERVICE_DELIVERED,
+                        $buyer,
+                        [
+                            'order_id' => $order->id,
+                            'service_title' => $order->service->title ?? 'your service',
+                            'action_url' => route('professional-services.orders.show', $order->id),
+                        ]
+                    );
+                }
+
                 return [
                     'success' => true,
                     'message' => 'Work delivered! Waiting for buyer approval.',
@@ -215,10 +279,18 @@ class ProfessionalServiceService
                     return ['success' => false, 'message' => 'Order cannot be completed in current status'];
                 }
 
-                // Release funds to seller
-                $seller = User::find($order->seller_id);
-                if ($seller && $seller->wallet) {
-                    $seller->wallet->addWithdrawable($order->seller_payout, 'service_order_complete');
+                $escrow = $this->marketplaceService->getEscrowTransaction($order);
+                if (!$escrow) {
+                    return ['success' => false, 'message' => 'Escrow transaction not found.'];
+                }
+
+                $escrowResult = $this->marketplaceService->releaseEscrow(
+                    $escrow,
+                    'Service order completed #' . $order->id
+                );
+
+                if (!$escrowResult['success']) {
+                    return ['success' => false, 'message' => $escrowResult['message'] ?? 'Failed to release escrow funds'];
                 }
 
                 // Update order status
@@ -245,6 +317,95 @@ class ProfessionalServiceService
         }
     }
 
+    public function approveDeliveryWithReview(ProfessionalServiceOrder $order, User $buyer, int $rating, string $comment): array
+    {
+        try {
+            return DB::transaction(function () use ($order, $buyer, $rating, $comment) {
+                if ($order->buyer_id !== $buyer->id) {
+                    return ['success' => false, 'message' => 'Unauthorized'];
+                }
+
+                if (!in_array($order->status, [ProfessionalServiceOrder::STATUS_DELIVERED, ProfessionalServiceOrder::STATUS_REVISION])) {
+                    return ['success' => false, 'message' => 'Order cannot be completed in current status'];
+                }
+
+                $existingReview = ProfessionalServiceReview::where('order_id', $order->id)
+                    ->where('reviewer_id', $buyer->id)
+                    ->first();
+
+                if ($existingReview) {
+                    return ['success' => false, 'message' => 'You already reviewed this order'];
+                }
+
+                $escrow = $this->marketplaceService->getEscrowTransaction($order);
+                if (!$escrow) {
+                    return ['success' => false, 'message' => 'Escrow transaction not found.'];
+                }
+
+                $escrowResult = $this->marketplaceService->releaseEscrow(
+                    $escrow,
+                    'Service order completed #' . $order->id
+                );
+
+                if (!$escrowResult['success']) {
+                    return ['success' => false, 'message' => $escrowResult['message'] ?? 'Failed to release escrow funds'];
+                }
+
+                $order->update([
+                    'status' => ProfessionalServiceOrder::STATUS_COMPLETED,
+                    'completed_at' => now(),
+                ]);
+
+                $review = ProfessionalServiceReview::create([
+                    'order_id' => $order->id,
+                    'reviewer_id' => $buyer->id,
+                    'reviewee_id' => $order->seller_id,
+                    'rating' => $rating,
+                    'comment' => $comment,
+                ]);
+
+                $review->updateSellerRating();
+
+                $profile = ServiceProviderProfile::where('user_id', $order->seller_id)->first();
+                if ($profile) {
+                    $profile->increment('total_orders_completed');
+                }
+
+                $seller = User::find($order->seller_id);
+                if ($seller) {
+                    $this->notificationManager->notify(
+                        NotificationManager::EVENT_SERVICE_CONFIRMED_SELLER,
+                        $seller,
+                        [
+                            'order_id' => $order->id,
+                            'service_title' => $order->service->title ?? 'your service',
+                            'action_url' => route('professional-services.orders.show', $order->id) . '#order-actions',
+                        ]
+                    );
+                }
+
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_SERVICE_CONFIRMED_BUYER,
+                    $buyer,
+                    [
+                        'order_id' => $order->id,
+                        'action_url' => route('professional-services.orders.show', $order->id) . '#order-actions',
+                    ]
+                );
+
+                return [
+                    'success' => true,
+                    'message' => 'Service confirmed, review submitted, and payment released to seller.',
+                    'order' => $order,
+                    'review' => $review,
+                ];
+            });
+        } catch (\Exception $e) {
+            Log::error('Error approving delivery with review: ' . $e->getMessage());
+            return ['success' => false, 'message' => 'Failed to confirm and release payment'];
+        }
+    }
+
     /**
      * Request revision
      */
@@ -265,6 +426,20 @@ class ProfessionalServiceService
                     'revisions_requested' => $order->revisions_requested + 1,
                     'revision_notes' => $notes,
                 ]);
+
+                // Notify seller about the revision request
+                $seller = User::find($order->seller_id);
+                if ($seller) {
+                    $this->notificationManager->notify(
+                        NotificationManager::EVENT_SERVICE_REVISION_REQUESTED,
+                        $seller,
+                        [
+                            'order_id' => $order->id,
+                            'service_title' => $order->service->title ?? 'Professional Service',
+                            'action_url' => route('professional-services.orders.show', $order->id),
+                        ]
+                    );
+                }
 
                 return [
                     'success' => true,
@@ -292,10 +467,21 @@ class ProfessionalServiceService
                     return ['success' => false, 'message' => 'Order cannot be cancelled'];
                 }
 
-                // Refund buyer
-                $buyer = User::find($order->buyer_id);
-                if ($buyer && $buyer->wallet && $order->escrow_amount > 0) {
-                    $buyer->wallet->addWithdrawable($order->escrow_amount, 'service_order_refund');
+                $escrow = $this->marketplaceService->getEscrowTransaction($order);
+                if ($escrow) {
+                    $escrowResult = $this->marketplaceService->refundFromEscrow(
+                        $escrow,
+                        'Service order cancelled #' . $order->id
+                    );
+
+                    if (!$escrowResult['success']) {
+                        return ['success' => false, 'message' => $escrowResult['message'] ?? 'Failed to refund escrow funds'];
+                    }
+                } else {
+                    $buyer = User::find($order->buyer_id);
+                    if ($buyer && $buyer->wallet && $order->escrow_amount > 0) {
+                        $buyer->wallet->addWithdrawable($order->escrow_amount, 'service_order_refund');
+                    }
                 }
 
                 $order->update([
@@ -372,13 +558,21 @@ class ProfessionalServiceService
             $profile = ServiceProviderProfile::updateOrCreate(
                 ['user_id' => $user->id],
                 [
-                    'is_available' => $data['is_available'] ?? true,
+                    'professional_title' => $data['professional_title'] ?? null,
+                    'is_available' => $data['is_available'] ?? false,
+                    'availability_note' => $data['availability_note'] ?? null,
                     'hourly_rate' => $data['hourly_rate'] ?? null,
                     'bio' => $data['bio'] ?? null,
                     'skills' => $data['skills'] ?? [],
+                    'languages' => $data['languages'] ?? [],
+                    'education' => $data['education'] ?? [],
+                    'work_experience' => $data['work_experience'] ?? [],
                     'portfolio_links' => $data['portfolio_links'] ?? [],
                     'certifications' => $data['certifications'] ?? [],
-                ]
+                ] + array_intersect_key($data, array_flip([
+                    'provider_kind', 'city', 'region', 'country_code', 'works_remotely', 'experience_level', 'years_experience',
+                    'rate_min', 'rate_max', 'rate_unit', 'whatsapp', 'public_email', 'linkedin_url',
+                ]))
             );
 
             return [

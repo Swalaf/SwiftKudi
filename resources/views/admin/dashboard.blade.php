@@ -3,8 +3,10 @@
 @section('title', 'Dashboard')
 
 @section('content')
+<div style="padding:16px 24px"><a href="{{ route('opportunities.intake') }}" style="font-weight:700">Opportunity intake &amp; source health →</a></div>
 <div class="py-6">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        @include('discovery.workspace-banner', ['adminWorkspace' => true])
         <!-- Header -->
         <div class="md:flex md:items-center md:justify-between mb-6">
             <div>
@@ -62,12 +64,12 @@
                     <div class="ml-5 w-0 flex-1">
                         <dl>
                             <dt class="text-sm font-medium text-gray-500 truncate">Total Earnings</dt>
-                            <dd class="text-lg font-medium text-gray-900">₦{{ number_format($stats['total_earnings'], 0) }}</dd>
+                            <dd class="text-lg font-medium text-gray-900">₦{{ number_format($stats['total_earnings'], 2) }}</dd>
                         </dl>
                     </div>
                 </div>
                 <div class="mt-4">
-                    <span class="text-sm text-gray-500">₦{{ number_format($stats['total_withdrawals'], 0) }} withdrawn</span>
+                    <span class="text-sm text-gray-500">₦{{ number_format($stats['total_withdrawals'], 2) }} withdrawn</span>
                 </div>
             </div>
 

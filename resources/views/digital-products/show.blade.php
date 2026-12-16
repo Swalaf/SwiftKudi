@@ -2,6 +2,8 @@
 
 @section('title', $product->title . ' - SwiftKudi')
 
+@section('robots', ($product->is_external && \App\Services\ListingContactExtractor::contactOnly() && !app(\App\Services\OpportunityContact::class)->details($product)) ? 'noindex,follow' : 'index,follow')
+
 @section('content')
 <div class="py-8">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -24,24 +26,14 @@
                 <!-- Product Image -->
                 <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 overflow-hidden mb-6">
                     <div class="aspect-video bg-gray-100 dark:bg-dark-800">
-                        @if($product->thumbnail)
-                            <img src="{{ Storage::url($product->thumbnail) }}" alt="{{ $product->title }}" class="w-full h-full object-contain">
-                        @else
-                            <div class="w-full h-full flex items-center justify-center">
-                                <svg class="h-24 w-24 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-                                </svg>
-                            </div>
-                        @endif
+                        <img src="{{ $product->thumbnail_url }}" data-fallback-src="{{ \App\Support\PublicMedia::url(null, $product->product_kind === 'physical' ? 'physical' : 'digital') }}" alt="{{ $product->thumbnail ? $product->title : 'Category illustration' }}" width="640" height="420" loading="lazy" decoding="async" class="h-full w-full object-contain">
                     </div>
                 </div>
 
                 <!-- Description -->
                 <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 p-6">
                     <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-4">Description</h2>
-                    <div class="prose dark:prose-invert max-w-none">
-                        {!! nl2br(e($product->description)) !!}
-                    </div>
+                    @include('partials.promo-description', ['text' => $product->description, 'class' => 'prose dark:prose-invert max-w-none whitespace-pre-line'])
 
                     @if($product->requirements)
                     <div class="mt-6 pt-6 border-t border-gray-200 dark:border-dark-700">
@@ -61,9 +53,9 @@
                     </div>
                     @endif
 
-                    @if($product->tags && count($product->tags) > 0)
+                    @if(count($product->tag_list) > 0)
                     <div class="mt-6 pt-6 border-t border-gray-200 dark:border-dark-700 flex flex-wrap gap-2">
-                        @foreach($product->tags as $tag)
+                        @foreach($product->tag_list as $tag)
                             <span class="px-3 py-1 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-sm rounded-full font-medium">{{ $tag }}</span>
                         @endforeach
                     </div>
@@ -152,7 +144,7 @@
                                     <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your Review</label>
                                     <textarea name="comment" rows="4" class="w-full px-4 py-3 border border-gray-200 dark:border-dark-700 rounded-xl bg-gray-50 dark:bg-dark-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="Share your experience with this product..."></textarea>
                                 </div>
-                                <button type="submit" class="px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all font-medium">
+                                <button type="submit" class="px-6 py-3 bg-indigo-600 text-white rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all font-medium">
                                     Submit Review
                                 </button>
                             </form>
@@ -168,6 +160,7 @@
                 <!-- Purchase Card -->
                 <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 p-6 sticky top-6">
                     <h1 class="text-2xl font-bold text-gray-900 dark:text-white mb-2">{{ $product->title }}</h1>
+@include('partials.share-buttons', ['shareTitle' => $product->title])
                     
                     <div class="flex items-center mb-4">
                         <div class="flex items-center gap-2">
@@ -194,6 +187,25 @@
                         @endif
                     </div>
 
+                    @if(app(\App\Services\OpportunityContact::class)->details($product))<div class="marketplace-card p-5 mb-4"><h2 class="marketplace-section-title">Contact directly</h2><p class="sf-contact-note">Review an introduction using the contact supplied with this listing. You choose when to send.</p><a class="sf-button" href="{{ route('personal.contact',['product',$product->id]) }}">Prepare my message →</a></div>@endif
+@if(\App\Services\PlatformFeePayments::only())
+ @include('payments.direct-notice',['kind'=>'product','record'=>$product])
+@elseif($product->is_external)
+                        <div class="mb-5 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-gray-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-gray-300">
+                            <strong class="text-gray-900 dark:text-white">{{ $product->origin_label }}</strong><br>
+                            Provided by {{ $product->source_name ?: $product->external_provider_name ?: 'an external provider' }}.
+                            @if($product->affiliate_disclosure)<span class="mt-2 block text-xs text-amber-700 dark:text-amber-300">SwiftKudi may receive a commission if you continue.</span>@endif
+                        </div>
+@unless(app(\App\Services\OpportunityContact::class)->details($product))                        <a href="{{ route('marketplace.outbound', ['type' => 'product', 'listing' => $product->id]) }}" target="_blank" rel="nofollow sponsored" class="block w-full rounded-xl bg-indigo-600 px-4 py-4 text-center font-semibold text-white">{{ auth()->check() || $product->affiliate_url ? 'Continue to provider' : 'Log in to connect' }}</a>@endunless
+                    @elseif($product->product_kind === 'physical')
+                    <p class="mb-4">Physical product · Confirm current stock and delivery before ordering.</p>
+                    <p class="mb-4">{{ $product->source_metadata['delivery_details'] ?? 'Ask the seller for delivery coverage, charges and payment terms.' }}</p>
+                    @auth
+                    <a class="marketplace-btn-primary" href="{{ route('chat.open',['type'=>'digital_product','referenceId'=>$product->id,'participantId'=>$product->user_id]) }}">Contact seller about this product</a>
+                    @else
+                    <a class="marketplace-btn-primary" href="{{ route('login') }}">Sign in to contact seller</a>
+                    @endauth
+                    @else
                     <!-- License Options -->
                     <div class="space-y-3 mb-6">
                         <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300">License Type</label>
@@ -227,20 +239,28 @@
                             <a href="{{ route('digital-products.edit', $product) }}" class="block w-full text-center px-4 py-3 bg-gray-800 dark:bg-dark-800 text-white rounded-xl hover:bg-gray-700 dark:hover:bg-dark-700 mb-3 font-medium transition-colors">
                                 <i class="fas fa-edit mr-2"></i> Edit Product
                             </a>
+                            <a href="{{ route('chat.index') }}" class="block w-full text-center px-4 py-3 border border-purple-300 dark:border-purple-700 text-purple-600 dark:text-purple-400 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-900/20 mb-3 font-medium transition-colors">
+                                <i class="fas fa-comments mr-2"></i> Open Messages
+                            </a>
                         @else
                             <form method="POST" action="{{ route('digital-products.purchase', $product) }}">
                                 @csrf
-                                <button type="submit" class="block w-full text-center px-4 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all mb-3">
+                                <button type="submit" class="block w-full text-center px-4 py-4 bg-indigo-600 text-white font-semibold rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all mb-3">
                                     {{ $product->is_free ? 'Download Now' : 'Buy Now' }}
                                 </button>
                             </form>
+                            <a href="{{ route('chat.open', ['type' => 'digital_product', 'referenceId' => $product->id, 'participantId' => $product->user_id]) }}" class="block w-full text-center px-4 py-3 border border-purple-300 dark:border-purple-700 text-purple-600 dark:text-purple-400 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-900/20 mb-3 font-medium transition-colors">
+                                <i class="fas fa-comments mr-2"></i> Chat with Seller
+                            </a>
                         @endif
                     @else
-                        <a href="{{ route('login') }}" class="block w-full text-center px-4 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all">
+                        <a href="{{ route('login') }}" class="block w-full text-center px-4 py-4 bg-indigo-600 text-white font-semibold rounded-xl hover:shadow-lg hover:shadow-indigo-500/30 transition-all">
                             Login to Purchase
                         </a>
                     @endauth
+                    @endif
 
+                    @if($product->product_kind !== 'physical')
                     <!-- Product Info -->
                     <div class="mt-6 pt-6 border-t border-gray-200 dark:border-dark-700 space-y-4">
                         <div class="flex justify-between text-sm">
@@ -257,10 +277,11 @@
                         </div>
                         <div class="flex justify-between text-sm">
                             <span class="text-gray-500 dark:text-gray-400">Last Updated</span>
-                            <span class="text-gray-900 dark:text-white font-medium">{{ $product->updated_at->format('M d, Y') }}</span>
+                            <span class="text-gray-900 dark:text-white font-medium">{{ optional($product->updated_at)->format('M d, Y') ?? 'N/A' }}</span>
                         </div>
                     </div>
 
+                    @endif
                     <!-- Seller Info -->
                     <div class="mt-6 pt-6 border-t border-gray-200 dark:border-dark-700">
                         <div class="flex items-center gap-3">
@@ -287,7 +308,7 @@
                         <a href="{{ route('digital-products.show', $related) }}">
                             <div class="aspect-video bg-gray-100 dark:bg-dark-800">
                                 @if($related->thumbnail)
-                                    <img src="{{ Storage::url($related->thumbnail) }}" alt="{{ $related->title }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                                    <img data-fallback-src="{{ asset('images/fallbacks/digital.svg') }}" loading="lazy" decoding="async" src="{{ $related->thumbnail_url }}" alt="{{ $related->title }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                                 @else
                                     <div class="w-full h-full flex items-center justify-center">
                                         <svg class="h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -48,7 +48,7 @@
                             <div class="flex items-center gap-3">
                                 <label class="relative inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="cron_task_expiry_enabled" value="true"
-                                        {{ (($settingsByKey['cron_task_expiry_enabled'] ?? true) === 'true' || $settingsByKey['cron_task_expiry_enabled'] ?? true) ? 'checked' : '' }}
+                                        {{ (filter_var(($settingsByKey['cron_task_expiry_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                         class="sr-only peer">
                                     <div class="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                                 </label>
@@ -74,7 +74,7 @@
                             <div class="flex items-center gap-3">
                                 <label class="relative inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="cron_referral_bonus_enabled" value="true"
-                                        {{ (($settingsByKey['cron_referral_bonus_enabled'] ?? true) === 'true' || $settingsByKey['cron_referral_bonus_enabled'] ?? true) ? 'checked' : '' }}
+                                        {{ (filter_var(($settingsByKey['cron_referral_bonus_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                         class="sr-only peer">
                                     <div class="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                                 </label>
@@ -100,7 +100,7 @@
                             <div class="flex items-center gap-3">
                                 <label class="relative inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="cron_daily_streak_enabled" value="true"
-                                        {{ (($settingsByKey['cron_daily_streak_enabled'] ?? true) === 'true' || $settingsByKey['cron_daily_streak_enabled'] ?? true) ? 'checked' : '' }}
+                                        {{ (filter_var(($settingsByKey['cron_daily_streak_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                         class="sr-only peer">
                                     <div class="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                                 </label>
@@ -126,7 +126,7 @@
                             <div class="flex items-center gap-3">
                                 <label class="relative inline-flex items-center cursor-pointer">
                                     <input type="checkbox" name="cron_fraud_scan_enabled" value="true"
-                                        {{ (($settingsByKey['cron_fraud_scan_enabled'] ?? true) === 'true' || $settingsByKey['cron_fraud_scan_enabled'] ?? true) ? 'checked' : '' }}
+                                        {{ (filter_var(($settingsByKey['cron_fraud_scan_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                         class="sr-only peer">
                                     <div class="w-11 h-6 bg-dark-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                                 </label>

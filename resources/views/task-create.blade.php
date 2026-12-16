@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hovertask - Create New Task</title>
+    <title>SwiftKudi - Create New Task</title>
     
     {{-- Laravel Mix Assets - Tailwind CSS compiled via Mix --}}
     <link rel="stylesheet" href="{{ mix('css/app.css') }}">
@@ -48,8 +48,8 @@
             scrollbar-width: none;
         }
     </style>
-</head>
-<body class="font-body bg-neutral-50 text-neutral-900" style="height: auto; min-height: 100%;">
+<link rel="stylesheet" href="{{ asset('css/marketplace.css') }}"><link rel="stylesheet" href="{{ asset('css/discovery.css') }}?v={{ filemtime(public_path('css/discovery.css')) }}"><script src="{{ asset('js/discovery-theme.js') }}" defer></script></head>
+<body class="marketplace-app font-body bg-neutral-50 text-neutral-900" style="height: auto; min-height: 100%;">
 
     <!-- Navigation (Simplified for context) -->
     <nav class="bg-white border-b border-neutral-200 sticky top-0 z-30">
@@ -57,7 +57,7 @@
             <div class="flex justify-between h-16">
                 <div class="flex items-center gap-2">
                     <div class="w-8 h-8 bg-primary-600 rounded-small flex items-center justify-center text-white font-bold text-xl">H</div>
-                    <span class="font-heading font-bold text-xl text-neutral-900">Hovertask</span>
+                    <span class="font-heading font-bold text-xl text-neutral-900">SwiftKudi</span>
                 </div>
                 <div class="flex items-center gap-4">
                     <div class="hidden md:flex flex-col items-end mr-2">
@@ -255,7 +255,7 @@
                             Create Task & Pay
                         </button>
                         <p class="mt-3 text-xs text-center text-neutral-500">
-                            By creating this task, you agree to our <a href="#" class="text-primary-600 hover:underline">Terms of Service</a>.
+                            By creating this task, you agree to our <a href="{{ route('legal.terms') }}" class="text-primary-600 hover:underline">Terms of Service</a>.
                         </p>
                     </div>
                 </div>

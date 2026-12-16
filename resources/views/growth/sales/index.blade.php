@@ -39,17 +39,23 @@
                                     <p class="text-sm text-gray-500 dark:text-gray-400">Order #{{ $order->id }}</p>
                                 </div>
                                 <div class="text-left sm:text-right">
-                                    <p class="text-lg font-bold text-gray-900 dark:text-gray-100">₦{{ number_format($order->total_amount ?? 0) }}</p>
+                                    <p class="text-lg font-bold text-gray-900 dark:text-gray-100">₦{{ number_format($order->paid_amount ?? 0) }}</p>
                                     <span class="px-2 py-1 text-xs rounded bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400">
                                         {{ ucfirst($order->status ?? 'pending') }}
                                     </span>
                                 </div>
                             </div>
                             <div class="mt-3">
-                                <a href="{{ route('growth.orders.show', $order->id) }}" 
-                                    class="text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300">
-                                    Manage Order →
-                                </a>
+                                <div class="flex items-center gap-4">
+                                    <a href="{{ route('growth.orders.show', $order->id) }}" 
+                                        class="text-sm text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300">
+                                        Manage Order →
+                                    </a>
+                                    <a href="{{ route('chat.open', ['type' => 'growth_service', 'referenceId' => $order->listing_id, 'participantId' => $order->buyer_id]) }}"
+                                        class="text-sm text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300">
+                                        Go to Messages →
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     @endforeach
@@ -67,9 +73,13 @@
                                     <h3 class="font-semibold text-lg text-gray-900 dark:text-gray-100">{{ $order->listing->title ?? 'Growth Service' }}</h3>
                                     <p class="text-sm text-gray-500 dark:text-gray-400">Buyer: {{ $order->buyer->name ?? 'Unknown' }}</p>
                                     <p class="text-sm text-gray-500 dark:text-gray-400">Order #{{ $order->id }}</p>
+                                    <a href="{{ route('chat.open', ['type' => 'growth_service', 'referenceId' => $order->listing_id, 'participantId' => $order->buyer_id]) }}"
+                                        class="inline-block mt-2 text-sm text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300">
+                                        Go to Messages →
+                                    </a>
                                 </div>
                                 <div class="text-left sm:text-right">
-                                    <p class="text-lg font-bold text-gray-900 dark:text-gray-100">₦{{ number_format($order->total_amount ?? 0) }}</p>
+                                    <p class="text-lg font-bold text-gray-900 dark:text-gray-100">₦{{ number_format($order->paid_amount ?? 0) }}</p>
                                     <p class="text-sm text-green-600 dark:text-green-400">Earned: ₦{{ number_format($order->seller_payout ?? 0) }}</p>
                                     <span class="px-2 py-1 text-xs rounded bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400">
                                         Completed

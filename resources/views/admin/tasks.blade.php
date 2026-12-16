@@ -38,10 +38,20 @@
 
         <!-- Tasks Table -->
         <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 overflow-hidden">
+            <form id="bulk-form-tasks" action="{{ route('admin.tasks.bulk-delete') }}" method="POST">@csrf</form>
+            <div id="bulk-toolbar-tasks" class="hidden px-6 py-3 bg-red-100 dark:bg-red-500/10 border-b border-red-200 dark:border-red-500/20 flex items-center justify-between">
+                <span class="text-sm text-red-600 dark:text-red-400 font-medium"><span id="bulk-count-tasks">0</span> selected</span>
+                <button type="button" onclick="submitBulkDelete('tasks')" class="px-4 py-1.5 bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/30 rounded-lg text-sm font-medium transition-colors">
+                    <i class="fas fa-trash mr-2"></i>Delete Selected
+                </button>
+            </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 dark:divide-dark-700">
                     <thead class="bg-gray-50 dark:bg-dark-800">
                         <tr>
+                            <th class="px-4 py-4 w-10">
+                                <input type="checkbox" id="select-all-tasks" class="bulk-select-all w-4 h-4 rounded cursor-pointer" data-target="bulk-cb-tasks">
+                            </th>
                             <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Task</th>
                             <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Owner</th>
                             <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Platform</th>
@@ -49,11 +59,15 @@
                             <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Progress</th>
                             <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Status</th>
                             <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Created</th>
+                            <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white dark:bg-dark-900 divide-y divide-gray-200 dark:divide-dark-700">
                         @foreach($tasks as $task)
                         <tr class="hover:bg-gray-50 dark:hover:bg-dark-800 transition-colors">
+                            <td class="px-4 py-4">
+                                <input type="checkbox" name="ids[]" value="{{ $task->id }}" class="bulk-cb-tasks w-4 h-4 rounded cursor-pointer">
+                            </td>
                             <td class="px-6 py-4">
                                 <p class="font-medium text-gray-900 dark:text-gray-100">{{ Str::limit($task->title, 40) }}</p>
                                 <p class="text-sm text-gray-500 dark:text-gray-400">{{ $task->category->name ?? 'N/A' }}</p>
@@ -73,33 +87,42 @@
                                 <span class="font-semibold text-green-600 dark:text-green-400">₦{{ number_format($task->worker_reward_per_task, 0) }}</span>
                             </td>
                             <td class="px-6 py-4">
-                                <div class="flex items-center">
-                                    <div class="w-16 bg-gray-200 dark:bg-dark-700 rounded-full h-2 mr-2">
-                                        @php
-                                            $progress = $task->quantity > 0 ? ($task->task_completions_count / $task->quantity) * 100 : 0;
-                                        @endphp
-                                        <div class="bg-indigo-500 h-2 rounded-full" style="width: {{ min($progress, 100) }}%"></div>
-                                    </div>
-                                    <span class="text-xs text-gray-500 dark:text-gray-400">{{ $task->task_completions_count }}/{{ $task->quantity }}</span>
+                                @php $complete = $task->task_completions_count ?? 0; @endphp
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">{{ $complete }}/{{ $task->quantity }}</span>
                                 </div>
                             </td>
                             <td class="px-6 py-4">
-                                @if($task->status === 'active')
+                                @php 
+                                $isActive = $task->is_active ?? false;
+                                $isApproved = $task->is_approved ?? false;
+                                $status = !$isActive ? 'inactive' : (!$isApproved ? 'pending' : 'active');
+                                @endphp
+                                @if($status == 'active')
                                 <span class="px-3 py-1 rounded-full text-xs font-semibold bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-400">
                                     <i class="fas fa-check-circle mr-1"></i>Active
                                 </span>
-                                @elseif($task->status === 'completed')
-                                <span class="px-3 py-1 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400">
-                                    <i class="fas fa-check mr-1"></i>Completed
+                                @elseif($status == 'pending')
+                                <span class="px-3 py-1 rounded-full text-xs font-semibold bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400">
+                                    <i class="fas fa-clock mr-1"></i>Pending
                                 </span>
                                 @else
                                 <span class="px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 dark:bg-dark-700 text-gray-700 dark:text-gray-300">
-                                    {{ ucfirst($task->status) }}
+                                    <i class="fas fa-times-circle mr-1"></i>Inactive
                                 </span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
                                 {{ $task->created_at->format('M d, Y') }}
+                            </td>
+                            <td class="px-6 py-4">
+                                <form action="{{ route('admin.tasks.delete', $task) }}" method="POST" class="inline">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="px-3 py-1.5 bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-400 rounded-lg hover:bg-red-200 dark:hover:bg-red-500/30 transition-colors text-sm" onclick="return confirm('Delete this task? This action cannot be undone.')">
+                                        <i class="fas fa-trash mr-1"></i>Delete
+                                    </button>
+                                </form>
                             </td>
                         </tr>
                         @endforeach

@@ -18,6 +18,9 @@ class BoostController extends Controller
      */
     public function index()
     {
+        if (!\App\Models\SystemSetting::getBool('module_boost_enabled', true)) {
+            return redirect()->route('dashboard')->with('info', 'SwiftKudi is free for everyone, so paid boosts are switched off.');
+        }
         $user = Auth::user();
         
         $packages = BoostPackage::where('is_active', true)->orderBy('price')->get();
@@ -40,8 +43,9 @@ class BoostController extends Controller
         $items = [];
 
         // Tasks
+        // Live tasks have no status column; is_active/is_approved describe them.
         $tasks = Task::where('user_id', $user->id)
-            ->where('status', 'active')
+            ->where('is_active', true)
             ->where('is_approved', true)
             ->select('id', 'title', 'created_at')
             ->get();
@@ -52,6 +56,21 @@ class BoostController extends Controller
                 'type' => 'task',
                 'title' => $task->title,
                 'created_at' => $task->created_at,
+            ];
+        }
+
+        // Jobs and gigs the member posted
+        $jobs = \App\Models\Job::where('user_id', $user->id)
+            ->where('status', 'active')
+            ->select('id', 'title', 'created_at')
+            ->get();
+
+        foreach ($jobs as $job) {
+            $items[] = [
+                'id' => $job->id,
+                'type' => 'job',
+                'title' => $job->title,
+                'created_at' => $job->created_at,
             ];
         }
 
@@ -114,8 +133,9 @@ class BoostController extends Controller
         $items = [];
         
         if ($type === 'all' || $type === 'task') {
+            // Tasks have no status column; is_active/is_approved describe them.
             $tasks = Task::where('user_id', $user->id)
-                ->where('status', 'active')
+                ->where('is_active', true)
                 ->where('is_approved', true)
                 ->select('id', 'title')
                 ->get();
@@ -168,53 +188,113 @@ class BoostController extends Controller
     {
         $request->validate([
             'package_id' => 'required|exists:boost_packages,id',
-            'target_type' => 'required|in:task,service,product,growth',
+            'target_type' => 'required|in:job,task,service,product,growth',
             'target_id' => 'required|integer',
         ]);
 
         $user = Auth::user();
-        $package = BoostPackage::findOrFail($request->package_id);
+        $package = BoostPackage::where('is_active', true)->findOrFail($request->package_id);
 
-        // Check if user has sufficient balance
-        $totalBalance = $user->wallet->withdrawable_balance + $user->wallet->promo_credit_balance;
-        if ($totalBalance < $package->price) {
-            return back()->with('error', 'Insufficient balance. Please deposit funds to continue.');
+        // Members can only boost their own listings.
+        $target = $this->ownedTarget($request->target_type, (int) $request->target_id, $user->id);
+        if (!$target) {
+            abort(403);
         }
 
-        // Deduct from wallet
-        if ($user->wallet->withdrawable_balance >= $package->price) {
-            $user->wallet->withdrawable_balance -= $package->price;
-        } else {
-            $remaining = $package->price - $user->wallet->withdrawable_balance;
-            $user->wallet->withdrawable_balance = 0;
-            $user->wallet->promo_credit_balance -= $remaining;
-        }
-        $user->wallet->save();
+        // Launch offer: a member's first Starter Boost is free while the free slots last.
+        if ((int) $package->id === (int) optional(self::freeFirstBoostPackage($user))->id && self::claimFreeBoostSlot()) {
+            UserBoost::create([
+                'user_id' => $user->id, 'package_id' => $package->id, 'target_type' => $request->target_type, 'target_id' => $target->id,
+                'started_at' => now(), 'expires_at' => now()->addDays($package->duration_days), 'is_active' => true,
+            ]);
+            self::setFeatured($request->target_type, $target->id, true);
 
-        // Create boost record
-        $boost = new UserBoost([
+            return back()->with('success', 'Your free Boost is on! Your listing is featured at the top for ' . $package->duration_days . ' days.');
+        }
+
+        // Profit-only mode: the boost is paid straight to SwiftKudi via Paystack; it starts once payment is verified.
+        if (\App\Services\PlatformFeePayments::only()) {
+            try {
+                return redirect()->away(app(\App\Services\PlatformFeeCheckout::class)->start($user, 'boost:' . $package->id . ':' . $request->target_type . ':' . $target->id));
+            } catch (\Throwable $e) {
+                report($e);
+                return back()->with('error', 'Checkout is not available right now. No payment was taken; please try again shortly.');
+            }
+        }
+
+        $pass = app(\App\Services\SwiftKudiPass::class);
+        if (!$pass->charge($user, (float) $package->price, 'boost', $package->name . ': ' . \Illuminate\Support\Str::limit($target->title ?? 'listing', 60))) {
+            return redirect()->route('wallet.deposit')->with('info', 'Add ₦' . number_format((float) $package->price) . ' to your wallet to boost this listing.');
+        }
+
+        UserBoost::create([
             'user_id' => $user->id,
             'package_id' => $package->id,
             'target_type' => $request->target_type,
-            'target_id' => $request->target_id,
+            'target_id' => $target->id,
             'started_at' => now(),
             'expires_at' => now()->addDays($package->duration_days),
-            'status' => 'active',
+            'is_active' => true,
         ]);
-        $boost->save();
 
-        // Set the target item as featured
-        $this->setFeatured($request->target_type, $request->target_id, true);
+        $this->setFeatured($request->target_type, $target->id, true);
 
-        return back()->with('success', 'Boost activated successfully! Your listing is now featured.');
+        return back()->with('success', 'Boosted! Your listing is featured at the top for ' . $package->duration_days . ' days.');
+    }
+
+    /** The listing, if it belongs to this member. */
+    /** The package a member can boost with for free (cheapest), or null if they've already had a boost or slots ran out. */
+    public static function freeFirstBoostPackage(?\App\Models\User $user): ?BoostPackage
+    {
+        if (!$user || UserBoost::where('user_id', $user->id)->exists()) {
+            return null;
+        }
+        $slots = (int) \App\Models\SystemSetting::getNumber('free_boost_slots', 100);
+        $used = (int) \App\Models\SystemSetting::getNumber('free_boosts_used', 0);
+        if ($slots <= $used) {
+            return null;
+        }
+
+        return BoostPackage::where('is_active', true)->orderBy('price')->first();
+    }
+
+    /** Take one free slot; false if another member took the last one first. */
+    private static function claimFreeBoostSlot(): bool
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () {
+            $row = \Illuminate\Support\Facades\DB::table('system_settings')->where('key', 'free_boosts_used')->lockForUpdate()->first();
+            $used = (int) ($row->value ?? 0);
+            if ($used >= (int) \App\Models\SystemSetting::getNumber('free_boost_slots', 100)) {
+                return false;
+            }
+            \App\Models\SystemSetting::set('free_boosts_used', (string) ($used + 1), 'growth', 'number');
+
+            return true;
+        });
+    }
+
+    public static function ownedTarget(string $type, int $id, int $userId)
+    {
+        $model = [
+            'job' => \App\Models\Job::class,
+            'task' => Task::class,
+            'service' => ProfessionalService::class,
+            'product' => DigitalProduct::class,
+            'growth' => GrowthListing::class,
+        ][$type] ?? null;
+
+        return $model ? $model::where('id', $id)->where('user_id', $userId)->first() : null;
     }
 
     /**
      * Set featured status on an item
      */
-    private function setFeatured($type, $id, $featured)
+    public static function setFeatured($type, $id, $featured)
     {
         switch ($type) {
+            case 'job':
+                \App\Models\Job::where('id', $id)->update(['is_featured' => $featured]);
+                break;
             case 'task':
                 Task::where('id', $id)->update(['is_featured' => $featured]);
                 break;
@@ -246,25 +326,14 @@ class BoostController extends Controller
             abort(403);
         }
 
-        // Check balance and deduct
-        $totalBalance = $user->wallet->withdrawable_balance + $user->wallet->promo_credit_balance;
-        if ($totalBalance < $package->price) {
-            return back()->with('error', 'Insufficient balance.');
+        if (!app(\App\Services\SwiftKudiPass::class)->charge($user, (float) $package->price, 'boost', $package->name . ' (extension)')) {
+            return redirect()->route('wallet.deposit')->with('info', 'Add ₦' . number_format((float) $package->price) . ' to your wallet to extend this boost.');
         }
 
-        // Extend expiration
-        $boost->expires_at = $boost->expires_at->addDays($package->duration_days);
+        $boost->expires_at = $boost->expires_at->max(now())->addDays($package->duration_days);
+        $boost->is_active = true;
         $boost->save();
-
-        // Deduct from wallet
-        if ($user->wallet->withdrawable_balance >= $package->price) {
-            $user->wallet->withdrawable_balance -= $package->price;
-        } else {
-            $remaining = $package->price - $user->wallet->withdrawable_balance;
-            $user->wallet->withdrawable_balance = 0;
-            $user->wallet->promo_credit_balance -= $remaining;
-        }
-        $user->wallet->save();
+        $this->setFeatured($boost->target_type, $boost->target_id, true);
 
         return back()->with('success', 'Boost extended successfully!');
     }

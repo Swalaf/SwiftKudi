@@ -2,13 +2,18 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasGlobalDiscovery;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class DigitalProduct extends Model
 {
+    use HasGlobalDiscovery;
+
     protected $fillable = [
+        'product_kind',
         'user_id',
         'title',
         'description',
@@ -31,6 +36,12 @@ class DigitalProduct extends Model
         'version',
         'changelog',
         'requirements',
+        'listing_origin', 'country_code', 'region', 'city', 'currency_code',
+        'language_code', 'delivery_mode', 'source_name', 'source_url',
+        'source_reference', 'source_checked_at', 'source_expires_at',
+        'external_provider_name', 'external_contact_url', 'is_claimed',
+        'claimed_at', 'affiliate_network', 'affiliate_url',
+        'affiliate_disclosure', 'source_metadata',
     ];
 
     protected $casts = [
@@ -41,7 +52,18 @@ class DigitalProduct extends Model
         'is_featured' => 'boolean',
         'is_active' => 'boolean',
         'is_free' => 'boolean',
+        'source_checked_at' => 'datetime',
+        'source_expires_at' => 'datetime',
+        'claimed_at' => 'datetime',
+        'is_claimed' => 'boolean',
+        'affiliate_disclosure' => 'boolean',
+        'source_metadata' => 'array',
     ];
+
+    public function getThumbnailUrlAttribute(): string
+    {
+        return \App\Support\PublicMedia::url($this->thumbnail, $this->product_kind === 'physical' ? 'physical' : 'digital');
+    }
 
     public function user(): BelongsTo
     {
@@ -50,7 +72,7 @@ class DigitalProduct extends Model
 
     public function category(): BelongsTo
     {
-        return $this->belongsTo(TaskCategory::class, 'category_id');
+        return $this->belongsTo(MarketplaceCategory::class, 'category_id');
     }
 
     public function orders(): HasMany
@@ -94,5 +116,29 @@ class DigitalProduct extends Model
     public function scopeByCategory($query, $categoryId)
     {
         return $query->where('category_id', $categoryId);
+    }
+
+    public function getTagListAttribute(): array
+    {
+        $tags = $this->getAttribute('tags');
+
+        if ($tags instanceof Collection) {
+            return $tags->map(fn ($tag) => trim((string) $tag))->filter()->values()->all();
+        }
+
+        if (is_array($tags)) {
+            return array_values(array_filter(array_map(fn ($tag) => trim((string) $tag), $tags)));
+        }
+
+        if (!is_string($tags) || trim($tags) === '') {
+            return [];
+        }
+
+        $decoded = json_decode($tags, true);
+        if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+            return array_values(array_filter(array_map(fn ($tag) => trim((string) $tag), $decoded)));
+        }
+
+        return array_values(array_filter(array_map('trim', explode(',', $tags))));
     }
 }

@@ -8,9 +8,55 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     use HasApiTokens, HasFactory, Notifiable;
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $user): void {
+            if ($user->isAdmin() && empty($user->email_verified_at)) {
+                $user->email_verified_at = now();
+            }
+
+            $isGoogleLinked = ($user->provider === 'google') || !empty($user->google_id) || (($user->provider ?? null) === 'google' && !empty($user->provider_id));
+            if ($isGoogleLinked && empty($user->email_verified_at)) {
+                $user->email_verified_at = now();
+            }
+        });
+
+        static::updating(function (self $user): void {
+            if ($user->isAdmin() && empty($user->email_verified_at)) {
+                $user->email_verified_at = now();
+            }
+
+            $isGoogleLinked = ($user->provider === 'google') || !empty($user->google_id) || (($user->provider ?? null) === 'google' && !empty($user->provider_id));
+            if ($isGoogleLinked && empty($user->email_verified_at)) {
+                $user->email_verified_at = now();
+            }
+
+            // Setup quest: each first-time milestone earns XP, shown to the member as a reward.
+            foreach (self::SETUP_REWARDS as $flag => [$points, $label]) {
+                if ($user->isDirty($flag) && $user->{$flag} && !$user->getOriginal($flag)) {
+                    $user->experience_points = (int) $user->experience_points + $points;
+                    $user->level = $user->getCurrentLevel();
+                    if (app()->bound('session') && !app()->runningInConsole()) {
+                        session()->flash('xp_gain', ['points' => $points, 'label' => $label, 'level' => $user->level]);
+                    }
+                }
+            }
+        });
+    }
+
+    /** flag => [XP, what the member achieved] */
+    public const SETUP_REWARDS = [
+        'freelancer_profile_completed' => [40, 'Profile complete'],
+        'freelancer_service_created' => [60, 'First service listed'],
+        'first_task_created' => [60, 'First task posted'],
+        'digital_product_uploaded' => [60, 'First product published'],
+        'growth_listing_created' => [60, 'First listing published'],
+        'buyer_onboarding_completed' => [30, 'Interests picked'],
+    ];
 
     /**
      * The attributes that are mass assignable.
@@ -20,6 +66,10 @@ class User extends Authenticatable
     protected $fillable = [
         'name',
         'email',
+        'google_id',
+        'avatar',
+        'provider',
+        'provider_id',
         'phone',
         'password',
         'level',
@@ -30,8 +80,51 @@ class User extends Authenticatable
         'referred_by',
         'trial_ends_at',
         'is_admin',
+        'is_suspended',
+        'suspended_at',
+        'suspension_reason',
         'admin_role_id',
-    ];
+        'account_type',
+        'activation_paid',
+        'initial_task_completed',
+        'discovery_country', 'onboarding_goal', 'primary_trade', 'provider_kind', 'state', 'city',
+        'onboarding_started_at',
+        'onboarding_completed',
+        'onboarding_completed_at',
+        'has_completed_mandatory_creation',
+        'task_creation_unlocked_at',
+        'total_created_task_budget',
+        'first_task_created',
+        'buyer_categories_selected',
+        'buyer_onboarding_completed',
+        'freelancer_profile_completed',
+        'freelancer_service_created',
+        'digital_product_uploaded',
+        'growth_listing_created',
+        'earner_features',
+        // Missing fields from casts
+        'referral_task_completed',
+        'referral_task_skipped',
+        'freelancer_activation_paid',
+        'digital_activation_paid',
+        'growth_activation_paid',
+'buyer_features',
+         'task_creator_features',
+'freelancer_features',
+         'digital_seller_features',
+         'growth_seller_features',
+         // Marketplace fields
+         'university_id',
+         'campus',
+         'faculty',
+         'year_of_study',
+         'marketplace_avatar',
+         'seller_rating',
+         'seller_rating_count',
+         'marketplace_seller_verified',
+         'marketplace_bio',
+         'marketplace_contact_preferences',
+     ];
 
     /**
      * The attributes that should be hidden for serialization.
@@ -49,6 +142,10 @@ class User extends Authenticatable
      * @var array<string, string>
      */
     protected $casts = [
+        'verified_at' => 'datetime',
+        'pass_expires_at' => 'datetime',
+        'business_until' => 'datetime',
+        'employer_verified_at' => 'datetime',
         'email_verified_at' => 'datetime',
         'level' => 'integer',
         'experience_points' => 'integer',
@@ -56,7 +153,242 @@ class User extends Authenticatable
         'last_activity_at' => 'datetime',
         'trial_ends_at' => 'datetime',
         'is_admin' => 'boolean',
-    ];
+        'is_suspended' => 'boolean',
+        'suspended_at' => 'datetime',
+        'activation_paid' => 'boolean',
+        'initial_task_completed' => 'boolean',
+        'onboarding_started_at' => 'datetime',
+        'onboarding_completed' => 'boolean',
+        'onboarding_completed_at' => 'datetime',
+        'has_completed_mandatory_creation' => 'boolean',
+        'task_creation_unlocked_at' => 'datetime',
+        'total_created_task_budget' => 'decimal:2',
+        'first_task_created' => 'boolean',
+        'referral_task_completed' => 'boolean',
+        'referral_task_skipped' => 'boolean',
+        'earner_features' => 'array',
+        'freelancer_activation_paid' => 'boolean',
+        'freelancer_profile_completed' => 'boolean',
+        'freelancer_service_created' => 'boolean',
+        'digital_activation_paid' => 'boolean',
+        'digital_product_uploaded' => 'boolean',
+        'growth_activation_paid' => 'boolean',
+'growth_listing_created' => 'boolean',
+         'buyer_categories_selected' => 'array',
+         'buyer_onboarding_completed' => 'boolean',
+         'buyer_features' => 'array',
+         'task_creator_features' => 'array',
+         'freelancer_features' => 'array',
+         'digital_seller_features' => 'array',
+         'growth_seller_features' => 'array',
+         // Marketplace fields
+         'university_id' => 'integer',
+         'seller_rating' => 'decimal:2',
+         'seller_rating_count' => 'integer',
+         'marketplace_seller_verified' => 'boolean',
+         'marketplace_contact_preferences' => 'array',
+     ];
+
+    /**
+     * Get buyer's selected categories
+     */
+    public function notificationPreference()
+    {
+        return $this->hasOne(NotificationPreference::class);
+    }
+
+    public function clientContracts()
+    {
+        return $this->hasMany(Contract::class, 'client_id');
+    }
+
+    public function freelancerContracts()
+    {
+        return $this->hasMany(Contract::class, 'freelancer_id');
+    }
+
+    public function getBuyerCategories(): array
+    {
+        return $this->buyer_categories_selected ?? [];
+    }
+
+    /**
+     * Check if buyer has access to a specific category
+     */
+    public function hasBuyerCategoryAccess(int $categoryId): bool
+    {
+        // Non-buyers see all categories
+        if ($this->account_type !== 'buyer') {
+            return true;
+        }
+
+        $categories = $this->getBuyerCategories();
+        return in_array($categoryId, $categories);
+    }
+
+    /**
+     * Set buyer's selected categories
+     */
+    public function setBuyerCategories(array $categoryIds): void
+    {
+        $this->buyer_categories_selected = $categoryIds;
+        $this->buyer_onboarding_completed = true;
+        $this->save();
+    }
+
+    public function hasFreelancerAccess(): bool
+    {
+        if ($this->account_type !== 'freelancer') {
+            return true;
+        }
+
+        return $this->freelancer_activation_paid
+            && $this->freelancer_profile_completed
+            && $this->freelancer_service_created;
+    }
+
+    public function hasDigitalProductAccess(): bool
+    {
+        if ($this->account_type !== 'digital_seller') {
+            return true;
+        }
+
+        return $this->digital_activation_paid
+            && $this->digital_product_uploaded;
+    }
+
+    public function hasGrowthAccess(): bool
+    {
+        if ($this->account_type !== 'growth_seller') {
+            return true;
+        }
+
+        return $this->growth_activation_paid
+            && $this->growth_listing_created;
+    }
+
+    public function getFeatureFieldName(): ?string
+    {
+        return match ($this->account_type) {
+            'earner' => 'earner_features',
+            'buyer' => 'buyer_features',
+            'task_creator' => 'task_creator_features',
+            'freelancer' => 'freelancer_features',
+            'digital_seller' => 'digital_seller_features',
+            'growth_seller' => 'growth_seller_features',
+            default => null,
+        };
+    }
+
+    public function normalizeFeatureKey(string $feature): string
+    {
+        $aliases = config('features.feature_aliases', []);
+        return $aliases[$feature] ?? $feature;
+    }
+
+    public function getFeatureMap(): array
+    {
+        $field = $this->getFeatureFieldName();
+        return $field ? ($this->{$field} ?? []) : [];
+    }
+
+    public function getFeatureExpiry(string $feature): ?\Illuminate\Support\Carbon
+    {
+        $feature = $this->normalizeFeatureKey($feature);
+        $features = $this->getFeatureMap();
+        $expires = $features[$feature]['expires_at'] ?? null;
+
+        return $expires ? \Illuminate\Support\Carbon::parse($expires) : null;
+    }
+
+     public function hasFeatureAccess(string $feature): bool
+     {
+         // Admins have unlimited access to all features
+         if ($this->isAdmin()) {
+             return true;
+         }
+
+         // Free to start (default): members can offer services, sell and create tasks without an
+         // unlock fee; SwiftKudi earns from commissions, task funding and optional extras instead.
+         // Admin setting `feature_access_mode` = "paid" restores the per-feature unlock fees.
+         if (SystemSetting::get('feature_access_mode', 'open') !== 'paid') {
+             return true;
+         }
+
+         $feature = $this->normalizeFeatureKey($feature);
+         $expiry = $this->getFeatureExpiry($feature);
+
+         return $expiry ? $expiry->isFuture() : false;
+     }
+
+    public function unlockFeature(string $feature, int $months = 3): void
+    {
+        $feature = $this->normalizeFeatureKey($feature);
+        $features = $this->getFeatureMap();
+        $currentExpiry = $this->getFeatureExpiry($feature);
+
+        $from = $currentExpiry && $currentExpiry->isFuture() ? $currentExpiry : now();
+        $newExpiry = $from->copy()->addMonths($months);
+
+        $features[$feature] = [
+            'unlocked_at' => now()->toDateTimeString(),
+            'expires_at' => $newExpiry->toDateTimeString(),
+        ];
+
+        $field = $this->getFeatureFieldName();
+        if ($field) {
+            $this->{$field} = $features;
+            $this->save();
+        }
+    }
+
+    public function hasEarnerFeature(string $feature): bool
+    {
+        return $this->hasFeatureAccess($feature);
+    }
+
+    public function getEarnerFeatureExpiry(string $feature): ?\Illuminate\Support\Carbon
+    {
+        return $this->getFeatureExpiry($feature);
+    }
+
+    public function unlockEarnerFeature(string $feature, int $months = 3): void
+    {
+        $this->unlockFeature($feature, $months);
+    }
+
+    public function isSuspended(): bool
+    {
+        return (bool) $this->is_suspended;
+    }
+
+    public function suspend(?string $reason = null): void
+    {
+        $this->forceFill([
+            'is_suspended' => true,
+            'suspended_at' => now(),
+            'suspension_reason' => $reason,
+        ])->save();
+    }
+
+    public function unsuspend(): void
+    {
+        $this->forceFill([
+            'is_suspended' => false,
+            'suspended_at' => null,
+            'suspension_reason' => null,
+        ])->save();
+    }
+
+    public function sendEmailVerificationNotification(): void
+    {
+        $this->notify(new \App\Notifications\VerifyEmailNotification());
+    }
+
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new \App\Notifications\ResetPasswordNotification($token));
+    }
 
     /**
      * Level thresholds for experience points
@@ -93,12 +425,274 @@ class User extends Authenticatable
         return $this->hasOne(Wallet::class);
     }
 
+    /** Identity checked by SwiftKudi (paid Verified badge). */
+    /** Uploaded photo first, then the Google picture; null when the member has neither. */
+    public function photoUrl(): ?string
+    {
+        if ($this->marketplace_avatar) {
+            $url = \App\Support\PublicMedia::url($this->marketplace_avatar, 'person');
+            if (!str_contains($url, '/images/fallbacks/')) {
+                return $url;
+            }
+        }
+
+        return $this->avatar && preg_match('~^https://~i', $this->avatar) ? $this->avatar : null;
+    }
+
+    public function isVerified(): bool
+    {
+        return $this->verified_at !== null;
+    }
+
+    public function boosts()
+    {
+        return $this->hasMany(UserBoost::class);
+    }
+
+    public function verifications()
+    {
+        return $this->hasMany(UserVerification::class);
+    }
+
+    // =============================================
+    // BUYER FEATURE METHODS
+    // =============================================
+
+    /**
+     * Check if buyer has access to a specific feature
+     */
+    public function hasBuyerFeature(string $feature): bool
+    {
+        return $this->hasFeatureAccess($feature);
+    }
+
+    public function getBuyerFeatureExpiry(string $feature): ?\Illuminate\Support\Carbon
+    {
+        return $this->getFeatureExpiry($feature);
+    }
+
+    public function unlockBuyerFeature(string $feature, int $months = 3): void
+    {
+        $this->unlockFeature($feature, $months);
+    }
+
+    // =============================================
+    // TASK CREATOR FEATURE METHODS
+    // =============================================
+
+    public function hasTaskCreatorFeature(string $feature): bool
+    {
+        return $this->hasFeatureAccess($feature);
+    }
+
+    public function getTaskCreatorFeatureExpiry(string $feature): ?\Illuminate\Support\Carbon
+    {
+        return $this->getFeatureExpiry($feature);
+    }
+
+    public function unlockTaskCreatorFeature(string $feature, int $months = 3): void
+    {
+        $this->unlockFeature($feature, $months);
+    }
+
+    // =============================================
+    // FREELANCER FEATURE METHODS
+    // =============================================
+
+    public function hasFreelancerFeature(string $feature): bool
+    {
+        return $this->hasFeatureAccess($feature);
+    }
+
+    public function getFreelancerFeatureExpiry(string $feature): ?\Illuminate\Support\Carbon
+    {
+        return $this->getFeatureExpiry($feature);
+    }
+
+    public function unlockFreelancerFeature(string $feature, int $months = 3): void
+    {
+        $this->unlockFeature($feature, $months);
+    }
+
+    // =============================================
+    // ACCESS GATE METHODS
+    // =============================================
+
+    /**
+     * Check if user can access a feature with unlock guidance.
+     * Returns array with access status and unlock information.
+     */
+    public function checkFeatureAccess(string $feature, ?string $context = null): array
+    {
+        return app(\App\Services\AccessGateService::class)->checkFeatureAccess($this, $feature, $context);
+    }
+
+    /**
+     * Check if user can access a feature (boolean only).
+     */
+    public function canAccessFeature(string $feature, ?string $context = null): bool
+    {
+        $accessCheck = $this->checkFeatureAccess($feature, $context);
+        return $accessCheck['can_access'];
+    }
+
+// =============================================
+     // MARKETPLACE METHODS
+     // =============================================
+
+     /**
+      * Relationship: Marketplace Listings this user created
+      */
+     public function marketplaceListings()
+     {
+         return $this->hasMany(\App\Models\Marketplace\MarketplaceListing::class, 'user_id');
+     }
+
+     /**
+      * Relationship: Marketplace Orders where this user is the buyer
+      */
+     public function marketplaceOrders()
+     {
+         return $this->hasMany(\App\Models\Marketplace\MarketplaceOrder::class, 'buyer_id');
+     }
+
+     /**
+      * Relationship: Marketplace Orders where this user is the seller
+      */
+     public function marketplaceOrdersAsSeller()
+     {
+         return $this->hasMany(\App\Models\Marketplace\MarketplaceOrder::class, 'seller_id');
+     }
+
+     /**
+      * Relationship: Marketplace Reviews this user received
+      */
+     public function marketplaceReviewsReceived()
+     {
+         return $this->hasMany(\App\Models\Marketplace\MarketplaceReview::class, 'reviewed_id');
+     }
+
+     /**
+      * Relationship: Marketplace Reviews this user wrote
+      */
+     public function marketplaceReviewsWritten()
+     {
+         return $this->hasMany(\App\Models\Marketplace\MarketplaceReview::class, 'reviewer_id');
+     }
+
+     /**
+      * Relationship: Marketplace Favourites
+      */
+     public function marketplaceFavourites()
+     {
+         return $this->hasMany(\App\Models\Marketplace\MarketplaceFavourite::class, 'user_id');
+     }
+
+     /**
+      * Relationship: Marketplace Conversations
+      */
+     public function marketplaceConversations()
+     {
+         return $this->hasMany(\App\Models\MarketplaceConversation::class, 'buyer_id')
+             ->orWhere('seller_id', $this->id);
+     }
+
+     /**
+      * Check if user has a premium marketplace seller subscription
+      */
+     public function marketplaceSellerVerified(): bool
+     {
+         return (bool) $this->marketplace_seller_verified;
+     }
+
+     /**
+      * Get seller rating for marketplace
+      */
+     public function getSellerRating(): float
+     {
+         return $this->seller_rating ?? 0.0;
+     }
+
+     /**
+      * Get seller rating count
+      */
+     public function getSellerRatingCount(): int
+     {
+         return $this->seller_rating_count ?? 0;
+     }
+
+     /**
+      * Check if user is a premium marketplace seller
+      */
+     public function isPremiumSeller(): bool
+     {
+         return \App\Models\UserSubscription::where('user_id', $this->id)
+             ->where('status', 'active')
+             ->where('expires_at', '>', now())
+             ->where('metadata->marketplace_plan', true)
+             ->exists();
+     }
+
+     // =============================================
+     // DIGITAL SELLER FEATURE METHODS
+     // =============================================
+
+    public function hasDigitalSellerFeature(string $feature): bool
+    {
+        return $this->hasFeatureAccess($feature);
+    }
+
+    public function getDigitalSellerFeatureExpiry(string $feature): ?\Illuminate\Support\Carbon
+    {
+        return $this->getFeatureExpiry($feature);
+    }
+
+    public function unlockDigitalSellerFeature(string $feature, int $months = 3): void
+    {
+        $this->unlockFeature($feature, $months);
+    }
+
+    // =============================================
+    // GROWTH SELLER FEATURE METHODS
+    // =============================================
+
+    public function hasGrowthSellerFeature(string $feature): bool
+    {
+        return $this->hasFeatureAccess($feature);
+    }
+
+    public function getGrowthSellerFeatureExpiry(string $feature): ?\Illuminate\Support\Carbon
+    {
+        return $this->getFeatureExpiry($feature);
+    }
+
+    public function unlockGrowthSellerFeature(string $feature, int $months = 3): void
+    {
+        $this->unlockFeature($feature, $months);
+    }
+
+    /**
+     * Public freelancer marketplace profile.
+     */
+    public function freelancerProfile()
+    {
+        return $this->hasOne(ServiceProviderProfile::class, 'user_id');
+    }
+
+    /**
+     * Relationship: Web Push Subscriptions
+     */
+    public function pushSubscriptions()
+    {
+        return $this->hasMany(PushSubscription::class);
+    }
+
     /**
      * Relationship: Referrals (users this user referred)
      */
     public function referrals()
     {
-        return $this->hasMany(Referral::class, 'referrer_id');
+        return $this->hasMany(Referral::class, 'user_id'); // referrals.user_id is the member who referred
     }
 
     /**
@@ -449,7 +1043,14 @@ class User extends Authenticatable
      */
     public function meetsBadgeRequirements(Badge $badge): bool
     {
+        // Live data stores requirements as (sometimes doubly) encoded JSON text; unwrap it safely.
         $requirements = $badge->requirements ?? [];
+        for ($i = 0; is_string($requirements) && $i < 3; $i++) {
+            $requirements = json_decode($requirements, true);
+        }
+        if (!is_array($requirements)) {
+            return false;
+        }
 
         foreach ($requirements as $type => $value) {
             switch ($type) {
@@ -506,12 +1107,19 @@ class User extends Authenticatable
      */
     public function sendNotification(string $title, string $message, string $type = 'info', array $data = []): Notification
     {
+        $notification = app(\App\Services\NotificationDispatchService::class)
+            ->createInAppNotification($this, $title, $message, $type, $data);
+
+        if ($notification instanceof Notification) {
+            return $notification;
+        }
+
         return Notification::create([
             'user_id' => $this->id,
             'title' => $title,
             'message' => $message,
             'type' => $type,
-            'data' => json_encode($data),
+            'data' => $data,
             'is_read' => false,
         ]);
     }
@@ -569,11 +1177,40 @@ class User extends Authenticatable
      */
     public function canWithdraw(): bool
     {
-        if (!$this->wallet || !$this->wallet->is_activated) {
+        if (!$this->wallet) {
             return false;
         }
-        
-        return $this->wallet->withdrawable_balance >= self::getMinimumWithdrawal();
+
+        if (!$this->wallet->is_activated && !\App\Services\OnboardingSettingsService::activationDeferredToWithdrawal()) {
+            return false;
+        }
+
+        // With deferred activation the one-time fee is taken from this balance first.
+        return $this->wallet->withdrawable_balance + $this->wallet->promo_credit_balance >= self::getMinimumWithdrawal() + $this->pendingActivationFee()
+            && $this->wallet->withdrawable_balance >= self::getMinimumWithdrawal();
+    }
+
+    /**
+     * The one-time activation fee still owed (0 once activated or when the account type has none),
+     * using the same rules as SwiftKudiService::activateUser, including the referral discount.
+     */
+    public function pendingActivationFee(): float
+    {
+        if ($this->wallet && $this->wallet->is_activated) {
+            return 0.0;
+        }
+
+        $type = $this->account_type ?: 'earner';
+        if (!\App\Services\OnboardingSettingsService::isActivationRequired($type)) {
+            return 0.0;
+        }
+
+        $fee = (float) \App\Services\OnboardingSettingsService::getActivationFee($type);
+        if ($fee > 0 && $this->referred_by) {
+            $fee = max(0, ($fee * SystemSetting::getNumber('referred_activation_multiplier', 1.0)) - SystemSetting::getNumber('referred_activation_discount', 0));
+        }
+
+        return (float) $fee;
     }
 
     /**

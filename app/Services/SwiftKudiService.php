@@ -18,6 +18,7 @@ use App\Models\ActivationLog;
 use App\Services\RevenueAggregator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class SwiftKudiService
 {
@@ -107,15 +108,15 @@ class SwiftKudiService
         ?int $walletId = null,
         ?string $description = null
     ): Transaction {
-        return Transaction::create([
-            'user_id' => $user->id,
-            'wallet_id' => $walletId,
-            'type' => $type,
-            'amount' => $amount,
-            'status' => 'completed',
-            'description' => $description,
-            'reference' => 'TXN-' . strtoupper(uniqid()),
-        ]);
+         return Transaction::create([
+             'user_id' => $user->id,
+             'wallet_id' => $walletId,
+             'type' => $type,
+             'amount' => $amount,
+             'status' => 'completed',
+             'description' => $description,
+             'reference' => 'TXN-' . strtoupper(uniqid()),
+         ]);
     }
 
     /**
@@ -164,36 +165,51 @@ class SwiftKudiService
                 Log::warning('Self-referral detected and ignored', ['user_id' => $user->id]);
             }
 
-            // Determine activation fee using SystemSetting (supports referred users discount)
+            // Use centralized onboarding settings to determine activation fee and requirement
+            $accountType = $user->account_type ?? 'earner';
             $isReferred = $referrer !== null;
-            $activationFee = SystemSetting::getActivationFeeForUser($isReferred);
-            $platformRevenue = SystemSetting::getNumber('activation_fee', 1000);
-
-            // Check if user has enough balance
-            $totalBalance = $wallet->withdrawable_balance + $wallet->promo_credit_balance;
-            if ($totalBalance < $activationFee) {
-                return [
-                    'success' => false,
-                    'message' => 'Insufficient balance. You need ' . self::formatCurrency($activationFee) . ' to activate. Please deposit funds first.',
-                    'needs_deposit' => true,
-                ];
+            $activationFeeRequired = \App\Services\OnboardingSettingsService::isActivationRequired($accountType);
+            
+            // Get base fee from centralized config
+            $baseFee = \App\Services\OnboardingSettingsService::getActivationFee($accountType);
+            
+            // Apply referral discount if user was referred
+            if ($isReferred && $baseFee > 0) {
+                $discount = SystemSetting::getNumber('referred_activation_discount', 0);
+                $multiplier = SystemSetting::getNumber('referred_activation_multiplier', 1.0);
+                $baseFee = max(0, ($baseFee * $multiplier) - $discount);
             }
+            
+            $activationFee = $activationFeeRequired ? $baseFee : 0;
+            $platformRevenue = $activationFee;
 
-            // Deduct activation fee: use promo credit first, then withdrawable
-            $remaining = $activationFee;
-            if ($wallet->promo_credit_balance > 0) {
-                $usePromo = min($wallet->promo_credit_balance, $remaining);
-                $wallet->deductPromoCredit($usePromo, 'activation');
-                $remaining -= $usePromo;
-            }
-            if ($remaining > 0) {
-                $ok = $wallet->deductWithdrawable($remaining, 'activation');
-                if (!$ok) {
+            if ($activationFee > 0) {
+                // Check if user has enough balance
+                $totalBalance = $wallet->withdrawable_balance + $wallet->promo_credit_balance;
+                if ($totalBalance < $activationFee) {
                     return [
                         'success' => false,
-                        'message' => 'Insufficient withdrawable balance to complete activation. Please deposit funds.',
+                        'message' => 'Insufficient balance. You need ' . self::formatCurrency($activationFee) . ' to activate. Please deposit funds first.',
                         'needs_deposit' => true,
                     ];
+                }
+
+                // Deduct activation fee: use promo credit first, then withdrawable
+                $remaining = $activationFee;
+                if ($wallet->promo_credit_balance > 0) {
+                    $usePromo = min($wallet->promo_credit_balance, $remaining);
+                    $wallet->deductPromoCredit($usePromo, 'activation');
+                    $remaining -= $usePromo;
+                }
+                if ($remaining > 0) {
+                    $ok = $wallet->deductWithdrawable($remaining, 'activation');
+                    if (!$ok) {
+                        return [
+                            'success' => false,
+                            'message' => 'Insufficient withdrawable balance to complete activation. Please deposit funds.',
+                            'needs_deposit' => true,
+                        ];
+                    }
                 }
             }
 
@@ -202,9 +218,13 @@ class SwiftKudiService
             $wallet->activated_at = now();
             $wallet->save();
 
-            // Create activation log (wrap in try-catch in case table doesn't exist)
-            $referralBonusAmount = $isReferred ? SystemSetting::getNumber('referrer_bonus', self::REFERRER_BONUS) : 0;
+            // Referrers are paid only from a fee actually taken, and never more than it.
+            $referralBonusAmount = $isReferred
+                ? app(ReferralRewards::class)->rewardForFee($user, (float) $activationFee, 'activation', $referrer, true)
+                : 0;
             $platformRevenue = max(0, $activationFee - $referralBonusAmount);
+
+            // Create activation log (wrap in try-catch in case table doesn't exist)
             
             try {
                 ActivationLog::create([
@@ -227,39 +247,13 @@ class SwiftKudiService
                 Log::warning('Failed to aggregate revenue', ['error' => $e->getMessage()]);
             }
 
-            // Credit referrer if applicable
-            if ($isReferred && $referrer) {
-                $referrerBonus = SystemSetting::getNumber('referrer_bonus', self::REFERRER_BONUS);
-                if ($referrer->wallet) {
-                    try {
-                        $referrer->wallet->addWithdrawable($referrerBonus, 'referral_bonus', 'Referral bonus for activating ' . $user->name);
-                    } catch (\Exception $e) {
-                        Log::warning('Failed to credit referrer bonus', ['error' => $e->getMessage()]);
-                    }
-                }
-
-                // Create referral record if not exists
-                try {
-                    $referral = Referral::where('referrer_id', $referrer->id)
-                        ->where('referred_user_id', $user->id)
-                        ->first();
-                    if ($referral) {
-                        $referral->reward_earned = ($referral->reward_earned ?? 0) + $referrerBonus;
-                        $referral->is_activated = true;
-                        $referral->save();
-                    }
-                } catch (\Exception $e) {
-                    Log::warning('Failed to update referral record', ['error' => $e->getMessage()]);
-                }
-            }
-
             return [
                 'success' => true,
                 'message' => 'Account activated successfully!',
                 'data' => [
                     'wallet' => $wallet,
                     'activation_fee' => $activationFee,
-                    'referral_bonus' => $isReferred ? SystemSetting::getNumber('referrer_bonus', self::REFERRER_BONUS) : 0,
+                    'referral_bonus' => $referralBonusAmount,
                 ],
             ];
         });
@@ -476,13 +470,31 @@ class SwiftKudiService
                 ];
             }
 
-            // Get the reward amount from completion or task
-            $rewardAmount = $completion->reward_amount ?? $completion->task->reward_amount ?? 0;
+            // Resolve reward amount from completion first, then known task reward columns (legacy + new)
+            $task = $completion->task;
+            $rewardAmount = (float) ($completion->reward_amount ?? 0);
+
+            if ($rewardAmount <= 0) {
+                $rewardAmount = (float) ($task->worker_reward_per_task ?? 0);
+            }
+
+            if ($rewardAmount <= 0 && Schema::hasColumn('tasks', 'reward_amount')) {
+                $rewardAmount = (float) ($task->reward_amount ?? 0);
+            }
+
+            if ($rewardAmount <= 0 && Schema::hasColumn('tasks', 'reward_per_user')) {
+                $rewardAmount = (float) ($task->reward_per_user ?? 0);
+            }
+
             if ($rewardAmount <= 0) {
                 return [
                     'success' => false,
                     'message' => 'No reward amount specified',
                 ];
+            }
+
+            if (Schema::hasColumn($completion->getTable(), 'reward_amount')) {
+                $completion->reward_amount = $rewardAmount;
             }
 
             // Calculate split (80% withdrawable, 20% promo credit)
@@ -512,6 +524,10 @@ class SwiftKudiService
             $completion->reviewed_at = now();
             $completion->save();
 
+            if ($task) {
+                $task->increment('completed_count');
+            }
+
             Log::info('Task earnings awarded', [
                 'completion_id' => $completion->id,
                 'user_id' => $completion->user_id,
@@ -540,7 +556,7 @@ class SwiftKudiService
      */
     public static function isCompulsoryTaskCreationEnabled(): bool
     {
-        return self::getBool('compulsory_task_creation_before_earning', false);
+        return SystemSetting::getBool('compulsory_task_creation_before_earning', false);
     }
 
     /**

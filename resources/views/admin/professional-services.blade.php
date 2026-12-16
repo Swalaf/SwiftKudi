@@ -84,6 +84,12 @@
 
         <!-- Mobile Cards View -->
         <div class="lg:hidden space-y-4">
+            <div class="flex items-center justify-between bg-dark-900 border border-dark-700 rounded-xl p-3">
+                <p class="text-sm text-gray-300">Select services to delete</p>
+                <button type="button" onclick="submitBulkDelete('professional-services')" class="px-3 py-1.5 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg text-xs font-medium transition-colors">
+                    <i class="fas fa-trash mr-1"></i>Delete Selected
+                </button>
+            </div>
             @if($services->count() > 0)
                 @foreach($services as $service)
                 <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4">
@@ -103,9 +109,12 @@
                                 'draft' => 'bg-dark-700 text-gray-400',
                             ];
                         @endphp
-                        <span class="px-2 py-1 rounded-full text-xs font-medium {{ $statusClasses[$service->status] ?? 'bg-gray-500/20 text-gray-400' }}">
-                            {{ ucfirst($service->status) }}
-                        </span>
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" name="ids[]" value="{{ $service->id }}" class="bulk-cb-professional-services w-4 h-4 rounded cursor-pointer">
+                            <span class="px-2 py-1 rounded-full text-xs font-medium {{ $statusClasses[$service->status] ?? 'bg-gray-500/20 text-gray-400' }}">
+                                {{ ucfirst($service->status) }}
+                            </span>
+                        </div>
                     </div>
                     
                     <div class="grid grid-cols-2 gap-3 mb-3">
@@ -147,6 +156,13 @@
                                     </button>
                                 </form>
                             @endif
+                            <form action="{{ route('admin.professional-services.delete', $service) }}" method="POST" class="inline">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="px-3 py-1.5 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 transition-colors text-sm" onclick="return confirm('Delete this service? This action cannot be undone.')">
+                                    <i class="fas fa-trash mr-1"></i> Delete
+                                </button>
+                            </form>
                         </div>
                     </div>
                 </div>
@@ -181,10 +197,20 @@
             </div>
             
             @if($services->count() > 0)
+                <form id="bulk-form-professional-services" action="{{ route('admin.professional-services.bulk-delete') }}" method="POST">@csrf</form>
+                <div id="bulk-toolbar-professional-services" class="hidden px-6 py-3 bg-red-500/10 border-b border-red-500/20 flex items-center justify-between">
+                    <span class="text-sm text-red-400 font-medium"><span id="bulk-count-professional-services">0</span> selected</span>
+                    <button type="button" onclick="submitBulkDelete('professional-services')" class="px-4 py-1.5 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg text-sm font-medium transition-colors">
+                        <i class="fas fa-trash mr-2"></i>Delete Selected
+                    </button>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-dark-700">
                         <thead class="bg-dark-800">
                             <tr>
+                                <th class="px-4 py-3 w-10">
+                                    <input type="checkbox" id="select-all-professional-services" class="bulk-select-all w-4 h-4 rounded cursor-pointer" data-target="bulk-cb-professional-services">
+                                </th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">Service</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">Seller</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">Category</th>
@@ -198,6 +224,9 @@
                         <tbody class="bg-dark-900 divide-y divide-dark-700">
                             @foreach($services as $service)
                                 <tr class="hover:bg-dark-800 transition-colors">
+                                    <td class="px-4 py-4">
+                                        <input type="checkbox" name="ids[]" value="{{ $service->id }}" class="bulk-cb-professional-services w-4 h-4 rounded cursor-pointer">
+                                    </td>
                                     <td class="px-6 py-4">
                                         <a href="{{ route('admin.professional-services.show', $service) }}" class="font-medium text-white hover:text-indigo-400 transition-colors">
                                             {{ Str::limit($service->title, 40) }}
@@ -258,6 +287,13 @@
                                                     </button>
                                                 </form>
                                             @endif
+                                            <form action="{{ route('admin.professional-services.delete', $service) }}" method="POST">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="p-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 transition-colors" title="Delete Service" onclick="return confirm('Delete this service? This action cannot be undone.')">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                            </form>
                                         </div>
                                     </td>
                                 </tr>

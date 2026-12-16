@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Wallet;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Facades\Socialite;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
@@ -17,8 +19,7 @@ class GoogleAuthController extends Controller
      */
     public function redirect()
     {
-        // Check if Google OAuth is enabled
-        if (!config('services.google.enabled', false)) {
+        if (!$this->enabled()) {
             return redirect()->route('login')
                 ->with('error', 'Google login is not available at this time.');
         }
@@ -29,70 +30,48 @@ class GoogleAuthController extends Controller
     /**
      * Handle Google OAuth callback
      */
-    public function callback()
+    public function callback(Request $request)
     {
+        if (!$this->enabled()) {
+            return redirect()->route('login')
+                ->with('error', 'Google login is not available at this time.');
+        }
+
+        if ($request->filled('error')) {
+            // The person cancelled or Google refused the request.
+            return redirect()->route('login')->with('error', 'Google sign-in was cancelled.');
+        }
+
         try {
-            // Check if Google OAuth is enabled
-            if (!config('services.google.enabled', false)) {
-                return redirect()->route('login')
-                    ->with('error', 'Google login is not available at this time.');
-            }
-
             $googleUser = Socialite::driver('google')->user();
-
-            // Check if user already exists with this email
-            $user = User::where('email', $googleUser->getEmail())->first();
-
-            if ($user) {
-                // Update Google ID if not set
-                if (!$user->google_id) {
-                    $user->update([
-                        'google_id' => $googleUser->getId(),
-                        'avatar' => $googleUser->getAvatar(),
-                        'provider' => 'google',
-                        'provider_id' => $googleUser->getId(),
-                    ]);
-                }
-            } else {
-                // Create new user
-                $user = User::create([
-                    'name' => $googleUser->getName(),
-                    'email' => $googleUser->getEmail(),
-                    'google_id' => $googleUser->getId(),
-                    'avatar' => $googleUser->getAvatar(),
-                    'provider' => 'google',
-                    'provider_id' => $googleUser->getId(),
-                    'password' => bcrypt(Str::random(24)), // Random password for Google users
-                    'email_verified_at' => now(), // Google accounts are pre-verified
-                ]);
-
-                // Create wallet for new user
-                Wallet::firstOrCreate(
-                    ['user_id' => $user->id],
-                    [
-                        'balance' => 0,
-                        'total_earned' => 0,
-                        'total_withdrawn' => 0,
-                        'pending_balance' => 0,
-                    ]
-                );
-            }
-
-            // Log the user in
-            Auth::login($user, true);
-
-            // Check if user is admin
-            if ($user->role === 'admin') {
-                return redirect()->intended(route('admin.dashboard'));
-            }
-
-            return redirect()->intended(route('dashboard'));
-
         } catch (\Exception $e) {
-            \Log::error('Google OAuth Error: ' . $e->getMessage());
+            Log::warning('Google OAuth error', ['type' => get_class($e), 'message' => $e->getMessage()]);
             return redirect()->route('login')
                 ->with('error', 'Unable to login with Google. Please try again.');
         }
+
+        // Google only vouches for an email address it has verified.
+        if (($googleUser->user['email_verified'] ?? $googleUser->user['verified_email'] ?? false) !== true) {
+            return redirect()->route('login')
+                ->with('error', 'Please verify your email address with Google first, or sign in with your password.');
+        }
+
+        $user = $this->findOrCreateUser($googleUser->getEmail(), $googleUser->getName(), $googleUser->getId(), $googleUser->getAvatar());
+
+        if ($user->is_admin) {
+            return redirect()->route('admin.login')->with('info', 'Admin accounts sign in with email and password here.');
+        }
+
+        if ($user->isSuspended()) {
+            return redirect()->route('login')
+                ->withErrors(['email' => 'Your account has been suspended. Please contact support.']);
+        }
+
+        Auth::login($user, true);
+        $request->session()->regenerate();
+        \App\Support\SignupIntent::apply($user);
+
+        return redirect()->intended($user->isAdmin() ? route('admin.index') : route('dashboard'));
     }
 
     /**
@@ -100,87 +79,139 @@ class GoogleAuthController extends Controller
      */
     public function oneTap(Request $request)
     {
-        // Check if Google OAuth is enabled
-        if (!config('services.google.enabled', false)) {
-            return response()->json(['error' => 'Google login is not available'], 400);
+        if (!$this->enabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Google login is not available at the moment.',
+            ], 400);
         }
 
         $request->validate([
-            'credential' => 'required|string',
+            'credential' => 'required|string|max:4096',
         ]);
 
-        try {
-            // Decode the JWT token from Google
-            $credential = $request->credential;
-            $payload = $this->decodeGoogleJWT($credential);
-
-            if (!$payload || !isset($payload['email'])) {
-                return response()->json(['error' => 'Invalid credential'], 400);
-            }
-
-            // Check if user already exists
-            $user = User::where('email', $payload['email'])->first();
-
-            if ($user) {
-                // Update Google ID if not set
-                if (!$user->google_id) {
-                    $user->update([
-                        'google_id' => $payload['sub'],
-                        'avatar' => $payload['picture'] ?? null,
-                        'provider' => 'google',
-                        'provider_id' => $payload['sub'],
-                    ]);
-                }
-            } else {
-                // Create new user
-                $user = User::create([
-                    'name' => $payload['name'],
-                    'email' => $payload['email'],
-                    'google_id' => $payload['sub'],
-                    'avatar' => $payload['picture'] ?? null,
-                    'provider' => 'google',
-                    'provider_id' => $payload['sub'],
-                    'password' => bcrypt(Str::random(24)),
-                    'email_verified_at' => now(),
-                ]);
-
-                // Create wallet
-                Wallet::firstOrCreate(
-                    ['user_id' => $user->id],
-                    [
-                        'balance' => 0,
-                        'total_earned' => 0,
-                        'total_withdrawn' => 0,
-                        'pending_balance' => 0,
-                    ]
-                );
-            }
-
-            // Log the user in
-            Auth::login($user, true);
-
+        $payload = $this->verifiedIdToken($request->credential);
+        if (!$payload) {
             return response()->json([
-                'success' => true,
-                'redirect' => $user->role === 'admin' ? route('admin.dashboard') : route('dashboard'),
-            ]);
-
-        } catch (\Exception $e) {
-            \Log::error('Google One Tap Error: ' . $e->getMessage());
-            return response()->json(['error' => 'Unable to login with Google'], 500);
+                'success' => false,
+                'message' => 'Google sign-in failed. Please try again.',
+            ], 400);
         }
+
+        try {
+            $user = $this->findOrCreateUser($payload['email'], $payload['name'] ?? null, $payload['sub'], $payload['picture'] ?? null);
+        } catch (\Exception $e) {
+            Log::error('Google One Tap error', ['type' => get_class($e), 'message' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Unable to login with Google. Please try again.',
+            ], 500);
+        }
+
+        if ($user->is_admin) {
+            return response()->json(['success' => false, 'message' => 'Admin accounts sign in on the admin login page.', 'redirect' => route('admin.login')], 403);
+        }
+
+        if ($user->isSuspended()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Your account has been suspended. Please contact support.',
+            ], 403);
+        }
+
+        Auth::login($user, true);
+        $request->session()->regenerate();
+        \App\Support\SignupIntent::apply($user);
+
+        return response()->json([
+            'success' => true,
+            'redirect' => session()->pull('url.intended', $user->isAdmin() ? route('admin.index') : route('dashboard')),
+        ]);
+    }
+
+    protected function enabled(): bool
+    {
+        return (bool) config('services.google.enabled', false)
+            && config('services.google.client_id')
+            && config('services.google.client_secret');
     }
 
     /**
-     * Decode Google JWT token
+     * Ask Google to validate the ID token (signature and expiry), then check it was issued
+     * for this app to a verified address. Returns the claims, or null when anything is off.
      */
-    private function decodeGoogleJWT($token)
+    protected function verifiedIdToken(string $token): ?array
     {
-        $parts = explode('.', $token);
-        if (count($parts) !== 3) {
+        try {
+            $response = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', ['id_token' => $token]);
+        } catch (\Exception $e) {
+            Log::warning('Google One Tap verification unavailable', ['type' => get_class($e)]);
             return null;
         }
 
-        $payload = json_decode(base64_decode($parts[1]), true);
-        return $payload;
+        $claims = $response->successful() ? $response->json() : null;
+        if (!is_array($claims)) {
+            return null;
+        }
+
+        $valid = ($claims['aud'] ?? null) === config('services.google.client_id')
+            && in_array($claims['iss'] ?? null, ['accounts.google.com', 'https://accounts.google.com'], true)
+            && (int) ($claims['exp'] ?? 0) > time()
+            && in_array($claims['email_verified'] ?? null, [true, 'true'], true)
+            && !empty($claims['email'])
+            && !empty($claims['sub']);
+
+        return $valid ? $claims : null;
+    }
+
+    protected function findOrCreateUser(string $email, ?string $name, string $googleId, ?string $avatar): User
+    {
+        $user = User::where('email', $email)->first();
+
+        if ($user) {
+            if (!$user->google_id) {
+                $user->update([
+                    'google_id' => $googleId,
+                    'avatar' => $avatar,
+                    'provider' => 'google',
+                    'provider_id' => $googleId,
+                ]);
+            }
+
+            if (empty($user->email_verified_at)) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
+
+            return $user;
+        }
+
+        $user = User::create([
+            'name' => $name ?: Str::before($email, '@'),
+            'email' => $email,
+            'google_id' => $googleId,
+            'avatar' => $avatar,
+            'provider' => 'google',
+            'provider_id' => $googleId,
+            'password' => bcrypt(Str::random(24)), // Random password for Google users
+            'email_verified_at' => now(), // Google verified this address
+        ]);
+        if ($source = session()->pull('signup_source')) {
+            $user->forceFill(['signup_source' => $source])->save(); // which ad or site sent them
+        }
+        session()->flash('ga_sign_up', ['method' => 'google', 'source' => $source ?: 'direct']); // GA4 sign_up event
+
+        Wallet::firstOrCreate(
+            ['user_id' => $user->id],
+            [
+                'withdrawable_balance' => 0,
+                'promo_credit_balance' => 0,
+                'total_earned' => 0,
+                'total_spent' => 0,
+                'pending_balance' => 0,
+                'escrow_balance' => 0,
+            ]
+        );
+
+        return $user;
     }
 }

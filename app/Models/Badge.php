@@ -78,7 +78,7 @@ class Badge extends Model
                     }
                     break;
                 case 'referrals':
-                    $referralCount = Referral::where('referrer_id', $user->id)
+                    $referralCount = Referral::where('user_id', $user->id)
                         ->whereNotNull('activated_at')
                         ->count();
                     if ($referralCount < $value) {

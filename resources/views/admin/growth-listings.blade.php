@@ -86,10 +86,30 @@
         <!-- Listings Table -->
         <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg border border-gray-100 dark:border-dark-700 overflow-hidden">
             @if($listings->count() > 0)
+                <form id="bulk-form-growth-listings" action="{{ route('admin.growth-listings.bulk-delete') }}" method="POST">@csrf</form>
+                <div id="bulk-toolbar-growth-listings" class="hidden px-6 py-3 bg-red-100 dark:bg-red-500/10 border-b border-red-200 dark:border-red-500/20 flex items-center justify-between">
+                    <span class="text-sm text-red-600 dark:text-red-400 font-medium"><span id="bulk-count-growth-listings">0</span> selected</span>
+                    <button type="button" onclick="submitBulkDelete('growth-listings')" class="px-4 py-1.5 bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/30 rounded-lg text-sm font-medium transition-colors">
+                        <i class="fas fa-trash mr-2"></i>Delete Selected
+                    </button>
+                </div>
+                <form id="bulk-form-growth-listings" action="{{ route('admin.growth-listings.bulk-delete') }}" method="POST">@csrf</form>
+                <div id="bulk-toolbar-growth-listings" class="hidden px-6 py-3 bg-red-100 dark:bg-red-500/10 border-b border-red-200 dark:border-red-500/20 flex items-center justify-between">
+                    <span class="text-sm text-red-600 dark:text-red-400 font-medium"><span id="bulk-count-growth-listings">0</span> selected</span>
+                    <button type="button" onclick="submitBulkDelete('growth-listings')" class="px-4 py-1.5 bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/30 rounded-lg text-sm font-medium transition-colors">
+                        <i class="fas fa-trash mr-2"></i>Delete Selected
+                    </button>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="w-full">
                         <thead class="bg-gray-50 dark:bg-dark-800">
                             <tr>
+                                <th class="px-4 py-4 w-10">
+                                    <input type="checkbox" id="select-all-growth-listings" class="bulk-select-all w-4 h-4 rounded cursor-pointer" data-target="bulk-cb-growth-listings">
+                                </th>
+                                <th class="px-4 py-4 w-10">
+                                    <input type="checkbox" id="select-all-growth-listings" class="bulk-select-all w-4 h-4 rounded cursor-pointer" data-target="bulk-cb-growth-listings">
+                                </th>
                                 <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Listing</th>
                                 <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Type</th>
                                 <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Seller</th>
@@ -102,6 +122,12 @@
                         <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
                             @foreach($listings as $listing)
                                 <tr class="hover:bg-gray-50 dark:hover:bg-dark-800 transition-colors">
+                                    <td class="px-4 py-4">
+                                        <input type="checkbox" name="ids[]" value="{{ $listing->id }}" class="bulk-cb-growth-listings w-4 h-4 rounded cursor-pointer">
+                                    </td>
+                                    <td class="px-4 py-4">
+                                        <input type="checkbox" name="ids[]" value="{{ $listing->id }}" class="bulk-cb-growth-listings w-4 h-4 rounded cursor-pointer">
+                                    </td>
                                     <td class="px-6 py-4">
                                         <div class="font-medium text-gray-900 dark:text-gray-100">{{ $listing->title }}</div>
                                         <div class="text-sm text-gray-500 dark:text-gray-400 truncate max-w-xs">{{ Str::limit($listing->description, 50) }}</div>
@@ -140,10 +166,19 @@
                                         {{ $listing->created_at->format('M d, Y') }}
                                     </td>
                                     <td class="px-6 py-4 text-right">
-                                        <a href="{{ route('admin.growth-listings.show', $listing) }}" 
-                                           class="inline-flex items-center px-3 py-1.5 bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 rounded-lg text-sm font-medium hover:bg-indigo-200 dark:hover:bg-indigo-500/30 transition-colors">
-                                            <i class="fas fa-eye mr-1"></i> View
-                                        </a>
+                                        <div class="inline-flex items-center gap-2">
+                                            <a href="{{ route('admin.growth-listings.show', $listing) }}" 
+                                               class="inline-flex items-center px-3 py-1.5 bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 rounded-lg text-sm font-medium hover:bg-indigo-200 dark:hover:bg-indigo-500/30 transition-colors">
+                                                <i class="fas fa-eye mr-1"></i> View
+                                            </a>
+                                            <form action="{{ route('admin.growth-listings.delete', $listing) }}" method="POST" class="inline">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="inline-flex items-center px-3 py-1.5 bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300 rounded-lg text-sm font-medium hover:bg-red-200 dark:hover:bg-red-500/30 transition-colors" onclick="return confirm('Delete this listing? This action cannot be undone.')">
+                                                    <i class="fas fa-trash mr-1"></i> Delete
+                                                </button>
+                                            </form>
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach

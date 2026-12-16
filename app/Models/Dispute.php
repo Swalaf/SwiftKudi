@@ -19,9 +19,18 @@ class Dispute extends Model
     const PRIORITY_HIGH = 'high';
     const PRIORITY_URGENT = 'urgent';
 
+    const RESOLUTION_BUYER_WINS = 'buyer_wins';
+    const RESOLUTION_SELLER_WINS = 'seller_wins';
+    const RESOLUTION_REFUND = 'refund';
+    const RESOLUTION_SPLIT = 'split';
+
     protected $fillable = [
         'order_id',
         'order_type',
+        'disputable_type',
+        'disputable_id',
+        'raiser_id',
+        'responder_id',
         'complainant_id',
         'respondent_id',
         'title',
@@ -29,13 +38,32 @@ class Dispute extends Model
         'status',
         'priority',
         'resolution',
+        'resolution_notes',
+        'reason',
+        'evidence',
         'resolved_at',
         'resolved_by',
     ];
 
     protected $casts = [
         'resolved_at' => 'datetime',
+        'evidence' => 'array',
     ];
+
+    public function disputable()
+    {
+        return $this->morphTo();
+    }
+
+    public function raiser()
+    {
+        return $this->belongsTo(User::class, 'raiser_id');
+    }
+
+    public function responder()
+    {
+        return $this->belongsTo(User::class, 'responder_id');
+    }
 
     public function complainant()
     {
@@ -57,14 +85,24 @@ class Dispute extends Model
         return $this->morphTo('order');
     }
 
-    public function evidence()
+    /** The list page's older field names, mapped onto the real columns. */
+    public function getSubjectAttribute(): ?string
     {
-        return $this->morphMany(DisputeEvidence::class, 'disputable');
+        return $this->attributes['subject'] ?? $this->attributes['reason'] ?? null;
     }
 
-    public function messages()
+    public function getDescriptionAttribute(): ?string
     {
-        return $this->morphMany(DisputeMessage::class, 'dispute');
+        $evidence = $this->attributes['description'] ?? $this->attributes['evidence'] ?? null;
+
+        return is_string($evidence) ? $evidence : null;
+    }
+
+    public function getOrderTypeAttribute(): ?string
+    {
+        $type = $this->attributes['order_type'] ?? $this->attributes['disputable_type'] ?? null;
+
+        return $type ? \Illuminate\Support\Str::of(class_basename($type))->snake(' ')->toString() : null;
     }
 
     public function scopeOpen($query)

@@ -4,18 +4,19 @@
 
 @section('content')
 <div class="min-h-screen bg-gray-50 dark:bg-dark-950">
-    <!-- Page Header -->
-    <div class="bg-white dark:bg-dark-900 border-b border-gray-200 dark:border-dark-700">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            <div class="text-center">
-                <h1 class="text-3xl font-bold text-gray-900 dark:text-white">Create a Task</h1>
-                <p class="mt-2 text-gray-600 dark:text-gray-400">Get engagement on your social media posts</p>
+    <div class="marketplace-container max-w-4xl pt-6">
+        <div class="marketplace-page-header">
+            <div>
+                <p class="marketplace-eyebrow">Grow your audience</p>
+                <h1 class="marketplace-title">Create a task</h1>
+                <p class="marketplace-subtitle">Pay real people to like, follow, comment on or share your posts. You only pay for approved work.</p>
             </div>
+            <a href="{{ route('tasks.create.import') }}" class="marketplace-btn-secondary"><i class="fas fa-globe"></i> Search &amp; import</a>
         </div>
     </div>
 
     <!-- Form Container -->
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
         <form action="{{ route('tasks.create.store') }}" method="POST" class="bg-white dark:bg-dark-900 rounded-2xl shadow-xl shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 overflow-hidden">
             @csrf
             
@@ -44,6 +45,15 @@
                 </div>
             @endif
 
+            @if(!empty($resumeMessage))
+                <div class="m-6 mb-0 p-4 rounded-lg {{ !empty($canProceed) ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }}">
+                    <div class="flex items-start">
+                        <i class="fas {{ !empty($canProceed) ? 'fa-check-circle' : 'fa-exclamation-circle' }} mt-0.5 mr-3 flex-shrink-0"></i>
+                        <div>{{ $resumeMessage }}</div>
+                    </div>
+                </div>
+            @endif
+
             @if($errors && $errors->any())
                 <div class="m-6 mb-0 p-4 rounded-lg bg-yellow-50 text-yellow-800">
                     <ul class="list-disc pl-5">
@@ -60,9 +70,20 @@
                 $totalBalance = $wallet ? $wallet->withdrawable_balance + $wallet->promo_credit_balance : 0;
                 $hasFormData = (bool) old('title') || !empty($prefillData['title']);
 
-                $getValue = function($field, $default = '') {
-                    if (old($field)) return old($field);
-                    if (!empty($prefillData[$field])) return $prefillData[$field];
+                $getValue = function($field, $default = '') use ($prefillData, $draftData) {
+                    $oldValue = old($field, null);
+                    if ($oldValue !== null && $oldValue !== '') {
+                        return $oldValue;
+                    }
+
+                    if (isset($prefillData[$field]) && $prefillData[$field] !== '') {
+                        return $prefillData[$field];
+                    }
+
+                    if (isset($draftData[$field]) && $draftData[$field] !== '') {
+                        return $draftData[$field];
+                    }
+
                     return $default;
                 };
             @endphp
@@ -127,8 +148,8 @@
                     <label class="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Task Category *</label>
                     
                     <!-- Hidden category ID field -->
-                    <input type="hidden" id="category_id" name="category_id" value="{{ old('category_id') }}">
-                    <input type="hidden" id="platform" name="platform" value="{{ old('platform') }}">
+                    <input type="hidden" id="category_id" name="category_id" value="{{ $getValue('category_id') }}">
+                    <input type="hidden" id="platform" name="platform" value="{{ $getValue('platform') }}">
                     
                     <!-- Step 1: Task Type Group -->
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -207,13 +228,13 @@
                         <label for="target_url" class="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Target URL</label>
                         <input type="url" id="target_url" name="target_url" placeholder="https://instagram.com/p/..."
                         class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 transition-all"
-                        value="{{ old('target_url') }}">
+                        value="{{ $getValue('target_url') }}">
                     </div>
                     <div>
                         <label for="target_account" class="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Target Account</label>
                         <input type="text" id="target_account" name="target_account" placeholder="@username"
                             class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 transition-all"
-                            value="{{ old('target_account') }}">
+                            value="{{ $getValue('target_account') }}">
                     </div>
                 </div>
 
@@ -222,13 +243,13 @@
                     <label for="hashtag" class="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Required Hashtag (optional)</label>
                     <input type="text" id="hashtag" name="hashtag" placeholder="#YourHashtag"
                         class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 transition-all"
-                        value="{{ old('hashtag') }}">
+                        value="{{ $getValue('hashtag') }}">
                 </div>
 
                 <div>
                     <label for="instructions" class="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Specific Instructions</label>
                     <textarea id="instructions" name="instructions" rows="2" placeholder="Any specific requirements for workers..."
-                         class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 transition-all resize-none">{{ old('instructions') }}</textarea>
+                         class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 transition-all resize-none">{{ $getValue('instructions') }}</textarea>
                 </div>
 
                 <!-- Budget & Quantity -->
@@ -272,7 +293,7 @@
                          class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 transition-all">
                         <option value="">Select proof type...</option>
                         @foreach($proofTypes as $proofType)
-                            <option value="{{ $proofType }}" {{ (string)$oldProof === (string)$proofType ? 'selected' : '' }}>{{ ucfirst($proofType) }}</option>
+                            <option value="{{ $proofType }}" {{ (string)$getValue('proof_type', $oldProof) === (string)$proofType ? 'selected' : '' }}>{{ ucfirst($proofType) }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -283,13 +304,13 @@
                         <label for="min_followers" class="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Min Followers (optional)</label>
                         <input type="number" id="min_followers" name="min_followers" min="0" placeholder="0"
                              class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 transition-all"
-                             value="{{ old('min_followers') }}">
+                                value="{{ $getValue('min_followers') }}">
                     </div>
                     <div>
                         <label for="expires_at" class="block text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Expires At (optional)</label>
                         <input type="datetime-local" id="expires_at" name="expires_at"
                              class="w-full px-4 py-3.5 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900 dark:text-gray-100 transition-all"
-                             value="{{ old('expires_at') }}">
+                                value="{{ $getValue('expires_at') }}">
                     </div>
                 </div>
 
@@ -327,11 +348,33 @@
     </div>
 </div>
 
+<div
+    id="task-create-config"
+    data-create-store-url="{{ route('tasks.create.store') }}"
+    data-my-tasks-url="{{ route('tasks.my-tasks') }}"
+    data-wallet-deposit-url="{{ route('wallet.deposit') }}"
+    data-save-draft-url="{{ route('tasks.create.save-draft') }}"
+    data-initial-category-id="{{ old('category_id', isset($prefillData['category_id']) ? $prefillData['category_id'] : '') }}"
+    data-session-lifetime="{{ (int) config('session.lifetime') }}"
+></div>
+<script id="task-category-config" type="application/json">@json($categoryConfig)</script>
+<script id="task-raw-categories" type="application/json">@json($categories->toArray())</script>
+<script id="task-platform-names" type="application/json">@json(\App\Models\Task::PLATFORMS)</script>
+@endsection
+
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    const configEl = document.getElementById('task-create-config');
+    const createStoreUrl = configEl?.dataset?.createStoreUrl || '';
+    const myTasksUrl = configEl?.dataset?.myTasksUrl || '';
+    const walletDepositUrl = configEl?.dataset?.walletDepositUrl || '';
+    const saveDraftUrl = configEl?.dataset?.saveDraftUrl || '';
+    const initialCategoryIdFromServer = configEl?.dataset?.initialCategoryId || '';
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
     // Handle form submission via AJAX to support redirect responses
-    const form = document.querySelector('form[action="{{ route('tasks.create.store') }}"]');
+    const form = document.querySelector(`form[action="${createStoreUrl}"]`);
     if (form) {
         form.addEventListener('submit', async function(e) {
             e.preventDefault();
@@ -344,6 +387,9 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             
             try {
+                if (typeof ensurePlatformAndCategorySync === 'function') {
+                    ensurePlatformAndCategorySync();
+                }
                 const formData = new FormData(form);
                 const response = await fetch(form.action, {
                     method: 'POST',
@@ -355,13 +401,71 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
                 
                 const data = await response.json();
+
+                // Always refresh token from backend response when provided.
+                if (data && data.idempotency_token) {
+                    const tokenInput = form.querySelector('input[name="idempotency_token"]');
+                    if (tokenInput) {
+                        tokenInput.value = data.idempotency_token;
+                    }
+                }
+
+                const existingErrorBox = document.getElementById('task-create-error-box');
+                if (existingErrorBox) {
+                    existingErrorBox.remove();
+                }
+
+                const showValidationErrors = (payload) => {
+                    const allErrors = [];
+                    if (Array.isArray(payload?.error_list) && payload.error_list.length) {
+                        allErrors.push(...payload.error_list);
+                    } else if (payload?.errors && typeof payload.errors === 'object') {
+                        Object.entries(payload.errors).forEach(([field, messages]) => {
+                            const label = field.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+                            if (Array.isArray(messages) && messages.length) {
+                                allErrors.push(`${label}: ${messages[0]}`);
+                            }
+                        });
+                    }
+
+                    if (!allErrors.length) {
+                        allErrors.push(payload?.message || 'Please check the form and try again.');
+                    }
+
+                    const box = document.createElement('div');
+                    box.id = 'task-create-error-box';
+                    box.className = 'm-6 mb-0 p-4 rounded-lg bg-red-50 text-red-800 border border-red-200';
+                    box.innerHTML = `
+                        <div class="flex items-start">
+                            <i class="fas fa-exclamation-circle mt-0.5 mr-3 flex-shrink-0"></i>
+                            <div>
+                                <p class="font-semibold mb-1">Please correct the following and try again:</p>
+                                <ul class="list-disc pl-5">${allErrors.map(err => `<li>${err}</li>`).join('')}</ul>
+                            </div>
+                        </div>
+                    `;
+
+                    form.insertAdjacentElement('afterbegin', box);
+                    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+                    const firstField = payload?.errors ? Object.keys(payload.errors)[0] : null;
+                    if (firstField) {
+                        const input = form.querySelector(`[name="${firstField}"]`);
+                        if (input) {
+                            input.focus();
+                        }
+                    }
+                };
                 
                 if (data.success) {
+                    const successMessage = data.message || 'Task created successfully.';
+                    alert(successMessage);
+
                     // Success - redirect to my-tasks or show success
                     if (data.redirect) {
                         window.location.href = data.redirect;
                     } else if (data.task_id) {
-                        window.location.href = '{{ route('tasks.my-tasks') }}';
+                        window.location.href = myTasksUrl;
                     } else {
                         window.location.reload();
                     }
@@ -378,7 +482,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     
                     // Show error message
-                    alert(data.message || 'An error occurred');
+                    if (response.status === 422 || data.errors || data.error_list) {
+                        showValidationErrors(data);
+                    } else {
+                        alert(data.message || 'We could not submit your task. Please review your details and try again.');
+                    }
                     if (submitBtn) {
                         submitBtn.disabled = false;
                         submitBtn.textContent = originalText;
@@ -395,9 +503,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     
-    const categoryConfig = @json($categoryConfig);
-    const rawCategories = @json($categories->toArray());
-    const platformNames = @json(\App\Models\Task::PLATFORMS);
+    const categoryConfig = JSON.parse(document.getElementById('task-category-config')?.textContent || '{}');
+    const rawCategories = JSON.parse(document.getElementById('task-raw-categories')?.textContent || '[]');
+    const platformNames = JSON.parse(document.getElementById('task-platform-names')?.textContent || '{}');
 
     const categoryIdInput = document.getElementById('category_id');
     const platformInput = document.getElementById('platform');
@@ -406,6 +514,26 @@ document.addEventListener('DOMContentLoaded', function() {
     const taskTypeSelect = document.getElementById('task_type');
     const platformSection = document.getElementById('platform-section');
     const categoryInfo = document.getElementById('category-info');
+
+    function ensurePlatformAndCategorySync() {
+        const selectedOption = taskTypeSelect && taskTypeSelect.selectedIndex >= 0
+            ? taskTypeSelect.options[taskTypeSelect.selectedIndex]
+            : null;
+
+        if (selectedOption && selectedOption.value) {
+            categoryIdInput.value = selectedOption.value;
+            if ((!platformInput.value || platformInput.value === '') && selectedOption.dataset?.platform) {
+                platformInput.value = selectedOption.dataset.platform;
+            }
+        }
+
+        if ((!platformInput.value || platformInput.value === '') && categoryIdInput.value) {
+            const selectedCategory = rawCategories.find(c => String(c.id) === String(categoryIdInput.value));
+            if (selectedCategory?.platform) {
+                platformInput.value = selectedCategory.platform;
+            }
+        }
+    }
 
     // Track the currently selected per-task total price (reward + fee). When >0 we use it to compute budget/quantity/reward.
     let selectedTaskPriceTotal = 0;
@@ -649,15 +777,16 @@ document.addEventListener('DOMContentLoaded', function() {
     // expose save and deposit helper to save form to session then redirect to deposit
     async function saveFormAndGoToDeposit() {
         const btn = document.getElementById('add-funds-btn');
-        if (!btn) return window.location = '{{ route('wallet.deposit') }}';
+        if (!btn) return window.location = walletDepositUrl;
         try {
             btn.disabled = true;
             btn.textContent = 'Saving...';
 
             // Collect form values similar to server saveDraft fields
-            const formEl = document.querySelector('form[action="{{ route('tasks.create.store') }}"]');
+            const formEl = document.querySelector(`form[action="${createStoreUrl}"]`);
             const data = {};
-            if (!formEl) return window.location = '{{ route('wallet.deposit') }}';
+            if (!formEl) return window.location = walletDepositUrl;
+            ensurePlatformAndCategorySync();
             ['title','description','platform','task_type','category_id','target_url','target_account','hashtag','instructions','proof_type','budget','quantity','min_followers','expires_at'].forEach(name => {
                 const el = formEl.querySelector('[name="' + name + '"]');
                 if (!el) return;
@@ -665,11 +794,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 else data[name] = el.value;
             });
 
-            const resp = await fetch('{{ route('tasks.create.save-draft') }}', {
+            const resp = await fetch(saveDraftUrl, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'X-CSRF-TOKEN': csrfToken,
                     'X-Requested-With': 'XMLHttpRequest'
                 },
                 body: JSON.stringify(data),
@@ -677,10 +806,10 @@ document.addEventListener('DOMContentLoaded', function() {
             });
 
             // redirect to deposit page regardless of response (deposit controller will resume)
-            window.location = '{{ route('wallet.deposit') }}';
+            window.location = walletDepositUrl;
         } catch (e) {
             console.warn('Failed to save draft before deposit:', e);
-            window.location = '{{ route('wallet.deposit') }}';
+            window.location = walletDepositUrl;
         }
     }
 
@@ -691,7 +820,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initialize from any prefilled category (old input or server prefill)
     (function initializePrefill() {
         try {
-            const initialCategoryId = (categoryIdInput && categoryIdInput.value) ? categoryIdInput.value : '{{ old('category_id', isset($prefillData['category_id']) ? $prefillData['category_id'] : '') }}';
+            const initialCategoryId = (categoryIdInput && categoryIdInput.value) ? categoryIdInput.value : initialCategoryIdFromServer;
             if (!initialCategoryId) return;
 
             // find category data from rawCategories
@@ -762,7 +891,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const KEEP_ALIVE_MS = 3 * 60 * 1000; // 3m
     const warnBeforeMs = 2 * 60 * 1000; // warn 2m before expiry
 
-    const form = document.querySelector('form[action="{{ route('tasks.create.store') }}"]');
+    const configEl = document.getElementById('task-create-config');
+    const createStoreUrl = configEl?.dataset?.createStoreUrl || '';
+    const sessionLifetimeMinutesConfig = Number(configEl?.dataset?.sessionLifetime || 120);
+    const form = document.querySelector(`form[action="${createStoreUrl}"]`);
     if (!form) return;
 
     // Restore draft
@@ -773,8 +905,18 @@ document.addEventListener('DOMContentLoaded', function() {
             Object.keys(data).forEach(name => {
                 const el = form.querySelector('[name="' + name + '"]');
                 if (!el) return;
-                if (el.type === 'checkbox' || el.type === 'radio') el.checked = data[name];
-                else el.value = data[name];
+
+                // Do not overwrite values already prefixed by server/session resume data.
+                if (el.type === 'checkbox' || el.type === 'radio') {
+                    if (!el.checked) {
+                        el.checked = data[name];
+                    }
+                } else {
+                    const currentValue = (el.value || '').toString().trim();
+                    if (currentValue === '' && typeof data[name] !== 'undefined' && data[name] !== null) {
+                        el.value = data[name];
+                    }
+                }
             });
         }
     } catch (e) { /* ignore restore errors */ }
@@ -826,8 +968,6 @@ document.addEventListener('DOMContentLoaded', function() {
     async function keepAlivePing(){
         try {
             await fetch('/', { method: 'GET', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-            const badge = document.getElementById('csrf-refresh-badge');
-            if (badge) { badge.textContent = 'session refreshed'; setTimeout(()=> badge.textContent = '', 1400); }
         } catch(e) { /* ignore network errors */ }
     }
     const keepAliveTimer = setInterval(keepAlivePing, KEEP_ALIVE_MS);
@@ -835,14 +975,9 @@ document.addEventListener('DOMContentLoaded', function() {
     keepAlivePing();
 
     // Session expiry warning UI
-    const sessionLifetimeMinutes = parseInt('{{ config('session.lifetime') }}',10) || 120;
+    const sessionLifetimeMinutes = Number(sessionLifetimeMinutesConfig) || 120;
     const sessionMs = sessionLifetimeMinutes * 60 * 1000;
     const warnAt = Math.max(0, sessionMs - warnBeforeMs);
-
-    const badge = document.createElement('div');
-    badge.id = 'csrf-refresh-badge';
-    badge.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:60;padding:8px 12px;border-radius:10px;background:rgba(0,0,0,0.6);color:#fff;font-size:12px;backdrop-filter:blur(4px);pointer-events:none;';
-    document.body.appendChild(badge);
 
     let warnTimer = null;
     function scheduleWarning(){

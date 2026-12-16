@@ -24,6 +24,12 @@
 
         <!-- Mobile Cards View -->
         <div class="lg:hidden space-y-4">
+            <div class="flex items-center justify-between bg-dark-900 border border-dark-700 rounded-xl p-3">
+                <p class="text-sm text-gray-300">Select completions to delete</p>
+                <button type="button" onclick="submitBulkDelete('completions')" class="px-3 py-1.5 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg text-xs font-medium transition-colors">
+                    <i class="fas fa-trash mr-1"></i>Delete Selected
+                </button>
+            </div>
             @forelse($completions as $completion)
             <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4">
                 <div class="flex items-start justify-between mb-3">
@@ -36,6 +42,7 @@
                             <p class="text-sm text-gray-400">{{ optional($completion->user)->name ?? '—' }}</p>
                         </div>
                     </div>
+                    <input type="checkbox" name="ids[]" value="{{ $completion->id }}" class="bulk-cb-completions w-4 h-4 rounded cursor-pointer">
                 </div>
                 
                 <div class="grid grid-cols-2 gap-3 mb-4">
@@ -65,6 +72,13 @@
                             <i class="fas fa-times mr-2"></i>Reject
                         </button>
                     </form>
+                    <form method="POST" action="{{ route('admin.completions.delete', $completion) }}" onsubmit="return confirm('Delete this completion record?')">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="px-4 py-2.5 rounded-xl bg-gray-500/20 text-gray-400 hover:bg-red-500/20 hover:text-red-400 transition-colors text-sm font-medium">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </form>
                 </div>
             </div>
             @empty
@@ -87,10 +101,20 @@
             <div class="px-6 py-4 border-b border-dark-700">
                 <h3 class="text-lg font-medium text-white">Pending Completions</h3>
             </div>
+            <form id="bulk-form-completions" action="{{ route('admin.completions.bulk-delete') }}" method="POST">@csrf</form>
+            <div id="bulk-toolbar-completions" class="hidden px-6 py-3 bg-red-500/10 border-b border-red-500/20 flex items-center justify-between">
+                <span class="text-sm text-red-400 font-medium"><span id="bulk-count-completions">0</span> selected</span>
+                <button type="button" onclick="submitBulkDelete('completions')" class="px-4 py-1.5 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg text-sm font-medium transition-colors">
+                    <i class="fas fa-trash mr-2"></i>Delete Selected
+                </button>
+            </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-dark-700">
                     <thead class="bg-dark-800">
                         <tr>
+                            <th class="px-4 py-3 w-10">
+                                <input type="checkbox" id="select-all-completions" class="bulk-select-all w-4 h-4 rounded cursor-pointer" data-target="bulk-cb-completions">
+                            </th>
                             <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">#</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">Task</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">User</th>
@@ -101,6 +125,9 @@
                     <tbody class="bg-dark-900 divide-y divide-dark-700">
                         @forelse($completions as $completion)
                         <tr class="hover:bg-dark-800 transition-colors">
+                            <td class="px-4 py-4">
+                                <input type="checkbox" name="ids[]" value="{{ $completion->id }}" class="bulk-cb-completions w-4 h-4 rounded cursor-pointer">
+                            </td>
                             <td class="px-6 py-4 text-sm text-gray-300">{{ $completion->id }}</td>
                             <td class="px-6 py-4 text-sm text-white">{{ optional($completion->task)->title ?? '—' }}</td>
                             <td class="px-6 py-4 text-sm text-white">{{ optional($completion->user)->name ?? '—' }}</td>
@@ -120,12 +147,19 @@
                                             <i class="fas fa-times mr-1"></i>Reject
                                         </button>
                                     </form>
+                                    <form method="POST" action="{{ route('admin.completions.delete', $completion) }}" onsubmit="return confirm('Delete this completion record?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="px-3 py-2 rounded-lg bg-gray-500/20 text-gray-400 hover:bg-red-500/20 hover:text-red-400 transition-colors text-sm" title="Delete">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
                                 </div>
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="5" class="px-6 py-8 text-sm text-gray-400 text-center">
+                            <td colspan="6" class="px-6 py-8 text-sm text-gray-400 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-check-circle text-gray-600 text-2xl mb-2"></i>
                                     No pending completions found.

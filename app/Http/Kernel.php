@@ -21,6 +21,8 @@ class Kernel extends HttpKernel
         \Illuminate\Foundation\Http\Middleware\ValidatePostSize::class,
         \App\Http\Middleware\TrimStrings::class,
         \Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull::class,
+        \App\Http\Middleware\SecurityHeaders::class,
+        \App\Http\Middleware\RetiredSections::class,
     ];
 
     /**
@@ -33,10 +35,14 @@ class Kernel extends HttpKernel
             \App\Http\Middleware\EncryptCookies::class,
             \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
             \Illuminate\Session\Middleware\StartSession::class,
+            \App\Http\Middleware\LogoutSuspendedUser::class,
             // \Illuminate\Session\Middleware\AuthenticateSession::class,
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
-            \App\Http\Middleware\VerifyCsrfToken::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            \App\Http\Middleware\VerifyCsrfToken::class,
+            \App\Http\Middleware\MeasureSiteActivity::class,
+            \App\Http\Middleware\PlatformFeeOnly::class,
+            \App\Http\Middleware\AdminOnlyArea::class,
         ],
 
         'api' => [
@@ -62,8 +68,14 @@ class Kernel extends HttpKernel
         'password.confirm' => \Illuminate\Auth\Middleware\RequirePassword::class,
         'signed' => \Illuminate\Routing\Middleware\ValidateSignature::class,
         'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
-        'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
+        'verified' => \App\Http\Middleware\EnsureEmailIsVerifiedWhenRequired::class,
+        'check.email.required' => \App\Http\Middleware\CheckEmailVerificationRequired::class,
         'admin' => \App\Http\Middleware\EnsureAdmin::class,
         'task.creation.gate' => \App\Http\Middleware\CheckTaskCreationGate::class,
+        'logout.inactive' => \App\Http\Middleware\LogoutOnInactivity::class,
+        'onboarding' => \App\Http\Middleware\EnsureOnboardingCompleted::class,
+        'earner.access' => \App\Http\Middleware\EnsureEarnerAccess::class,
+        'buyer.access' => \App\Http\Middleware\EnsureBuyerAccess::class,
+        'feature.access' => \App\Http\Middleware\FeatureAccessGate::class,
     ];
 }

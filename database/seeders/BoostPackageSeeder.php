@@ -12,75 +12,55 @@ class BoostPackageSeeder extends Seeder
         $packages = [
             [
                 'name' => 'Starter Boost',
+                'slug' => 'starter-boost',
                 'description' => 'Perfect for new listings',
                 'price' => 500,
                 'duration_days' => 3,
-                'features' => json_encode([
-                    '2x visibility boost',
-                    'Featured in category',
-                    'Priority placement'
-                ]),
                 'is_active' => true,
-                'is_featured' => false,
-                'boost_multiplier' => 2.0,
+                'icon' => '⭐',
+                'color' => '#FDB022',
+                'position' => 1,
             ],
             [
                 'name' => 'Pro Boost',
+                'slug' => 'pro-boost',
                 'description' => 'Best for serious sellers',
                 'price' => 1500,
                 'duration_days' => 7,
-                'features' => json_encode([
-                    '5x visibility boost',
-                    'Featured on homepage',
-                    'Top placement in search',
-                    'Badge displayed',
-                    'Analytics dashboard'
-                ]),
                 'is_active' => true,
-                'is_featured' => true,
-                'boost_multiplier' => 5.0,
+                'icon' => '💎',
+                'color' => '#1F2937',
+                'position' => 2,
             ],
             [
                 'name' => 'Premium Boost',
+                'slug' => 'premium-boost',
                 'description' => 'Maximum exposure',
                 'price' => 3000,
                 'duration_days' => 14,
-                'features' => json_encode([
-                    '10x visibility boost',
-                    'Featured on homepage & category',
-                    'Top placement guaranteed',
-                    'Premium badge',
-                    'Priority support',
-                    'Analytics dashboard',
-                    'Custom thumbnail'
-                ]),
                 'is_active' => true,
-                'is_featured' => false,
-                'boost_multiplier' => 10.0,
+                'icon' => '👑',
+                'color' => '#DC2626',
+                'position' => 3,
             ],
             [
                 'name' => 'Ultimate Boost',
+                'slug' => 'ultimate-boost',
                 'description' => 'For maximum results',
                 'price' => 5000,
                 'duration_days' => 30,
-                'features' => json_encode([
-                    '20x visibility boost',
-                    'Permanent homepage feature',
-                    'First in all searches',
-                    'Ultimate badge',
-                    'Dedicated support',
-                    'Advanced analytics',
-                    'Custom branding',
-                    'Promotional emails'
-                ]),
                 'is_active' => true,
-                'is_featured' => false,
-                'boost_multiplier' => 20.0,
+                'icon' => '🚀',
+                'color' => '#6366F1',
+                'position' => 4,
             ],
         ];
 
         foreach ($packages as $package) {
-            BoostPackage::create($package);
+            BoostPackage::updateOrInsert(
+                ['slug' => $package['slug']],
+                $package
+            );
         }
     }
 }

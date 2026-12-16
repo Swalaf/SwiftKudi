@@ -59,6 +59,76 @@
                 </button>
             </div>
         </form>
+
+        <div class="mt-4 bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-red-200 dark:border-red-500/30 p-4">
+            <h3 class="text-sm font-semibold text-red-700 dark:text-red-300 mb-3">Danger Zone (Admin Only)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <form method="POST" action="{{ route('admin.revenue.clear-system-revenue') }}" onsubmit="return confirm('This will clear SYSTEM REVENUE records and analytics totals. Type carefully and proceed only if you are sure.')" class="flex gap-2 items-center">
+                    @csrf
+                    <input type="text" name="confirm_text" placeholder="Type CLEAR_REVENUE" class="flex-1 px-3 py-2 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-lg text-sm" required>
+                    <button type="submit" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-colors">
+                        Clear System Revenue
+                    </button>
+                </form>
+
+                <form method="POST" action="{{ route('admin.revenue.clear-total-earned') }}" onsubmit="return confirm('This will reset total earned for ALL users to 0. Continue?')" class="flex gap-2 items-center">
+                    @csrf
+                    <input type="text" name="confirm_text" placeholder="Type CLEAR_EARNINGS" class="flex-1 px-3 py-2 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-lg text-sm" required>
+                    <button type="submit" class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-sm font-medium transition-colors">
+                        Clear Total Earned
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="mt-4 bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-200 dark:border-dark-700 p-4">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-3">Revenue Reset History</h3>
+            @if($revenueResetHistory->count() === 0)
+                <p class="text-sm text-gray-500 dark:text-gray-400">No revenue reset actions recorded yet.</p>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-200 dark:border-dark-700 text-left text-gray-500 dark:text-gray-400">
+                                <th class="py-2 pr-4">Time</th>
+                                <th class="py-2 pr-4">Admin</th>
+                                <th class="py-2 pr-4">Action</th>
+                                <th class="py-2 pr-4">Details</th>
+                                <th class="py-2">IP</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($revenueResetHistory as $log)
+                                @php
+                                    $details = json_decode($log->new_value ?? '{}', true);
+                                    $actionLabel = $log->setting_key === 'revenue.clear_system_revenue'
+                                        ? 'Cleared System Revenue'
+                                        : 'Cleared Total Earned';
+                                @endphp
+                                <tr class="border-b border-gray-100 dark:border-dark-800 last:border-0 text-gray-700 dark:text-gray-300">
+                                    <td class="py-2 pr-4 whitespace-nowrap">{{ $log->created_at?->format('Y-m-d H:i:s') }}</td>
+                                    <td class="py-2 pr-4">{{ $log->admin->name ?? $log->admin->email ?? 'Unknown Admin' }}</td>
+                                    <td class="py-2 pr-4">{{ $actionLabel }}</td>
+                                    <td class="py-2 pr-4">
+                                        @if(is_array($details) && count($details) > 0)
+                                            {{ collect($details)->map(fn($value, $key) => $key . ': ' . $value)->implode(', ') }}
+                                        @else
+                                            {{ $log->masked_new_value }}
+                                        @endif
+                                    </td>
+                                    <td class="py-2">{{ $log->ip_address ?? '-' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @if($revenueResetHistory->hasPages())
+                    <div class="mt-3">
+                        {{ $revenueResetHistory->links() }}
+                    </div>
+                @endif
+            @endif
+        </div>
     </div>
 
     <!-- Summary Cards -->
@@ -149,14 +219,15 @@
                 </div>
             </div>
 
-            <!-- Lifetime Profit -->
+            <!-- Total Earnings -->
             <div class="bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-200 dark:border-dark-700 p-5">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-sm text-gray-500 dark:text-gray-400">Lifetime Profit</p>
-                        <p class="text-2xl font-bold {{ $summary['lifetime']['net_profit'] >= 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-red-600 dark:text-red-400' }} mt-1">
-                            ₦{{ number_format($summary['lifetime']['net_profit'], 2) }}
+                        <p class="text-sm text-gray-500 dark:text-gray-400">Total Earnings</p>
+                        <p class="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mt-1">
+                            ₦{{ number_format($summary['wallet_total_earned'] ?? 0, 2) }}
                         </p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Matches admin dashboard and analytics</p>
                     </div>
                     <div class="w-12 h-12 bg-indigo-100 dark:bg-indigo-500/20 rounded-lg flex items-center justify-center">
                         <i class="fas fa-building-columns text-indigo-600 dark:text-indigo-400"></i>
@@ -185,13 +256,17 @@
             <!-- Revenue vs Expense Chart -->
             <div class="bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-200 dark:border-dark-700 p-5">
                 <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Revenue vs Expenses</h3>
-                <canvas id="revenueExpenseChart" height="300"></canvas>
+                <div class="h-80">
+                    <canvas id="revenueExpenseChart"></canvas>
+                </div>
             </div>
 
             <!-- Revenue Source Pie Chart -->
             <div class="bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-200 dark:border-dark-700 p-5">
                 <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Revenue by Source</h3>
-                <canvas id="revenueSourceChart" height="300"></canvas>
+                <div class="h-80">
+                    <canvas id="revenueSourceChart"></canvas>
+                </div>
             </div>
         </div>
     </div>
@@ -268,89 +343,111 @@
 
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<div id="revenue-json-data"
+     data-daily='@json($dailyBreakdown)'
+     data-sources='@json($revenueBySource)'
+     class="hidden"></div>
 <script>
+    const revenueJsonNode = document.getElementById('revenue-json-data');
+    const dailyData = revenueJsonNode ? JSON.parse(revenueJsonNode.dataset.daily || '[]') : [];
+    const revenueSources = revenueJsonNode ? JSON.parse(revenueJsonNode.dataset.sources || '{}') : {};
+
     // Revenue vs Expense Chart
-    const revenueExpenseCtx = document.getElementById('revenueExpenseChart').getContext('2d');
-    const dailyData = @json($dailyBreakdown);
-    
-    new Chart(revenueExpenseCtx, {
-        type: 'line',
-        data: {
-            labels: dailyData.map(d => d.date),
-            datasets: [
-                {
-                    label: 'Revenue',
-                    data: dailyData.map(d => d.revenue),
-                    borderColor: '#16a34a',
-                    backgroundColor: 'rgba(22, 163, 74, 0.1)',
-                    fill: true,
-                    tension: 0.4
-                },
-                {
-                    label: 'Expenses',
-                    data: dailyData.map(d => d.expense),
-                    borderColor: '#dc2626',
-                    backgroundColor: 'rgba(220, 38, 38, 0.1)',
-                    fill: true,
-                    tension: 0.4
-                },
-                {
-                    label: 'Profit',
-                    data: dailyData.map(d => d.profit),
-                    borderColor: '#6366f1',
-                    backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                    fill: true,
-                    tension: 0.4
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    position: 'bottom'
-                }
+    const revenueExpenseCanvas = document.getElementById('revenueExpenseChart');
+    if (revenueExpenseCanvas) {
+        const existingRevenueExpenseChart = Chart.getChart(revenueExpenseCanvas);
+        if (existingRevenueExpenseChart) {
+            existingRevenueExpenseChart.destroy();
+        }
+
+        const revenueExpenseCtx = revenueExpenseCanvas.getContext('2d');
+
+        new Chart(revenueExpenseCtx, {
+            type: 'line',
+            data: {
+                labels: dailyData.map(d => d.date),
+                datasets: [
+                    {
+                        label: 'Revenue',
+                        data: dailyData.map(d => d.revenue),
+                        borderColor: '#16a34a',
+                        backgroundColor: 'rgba(22, 163, 74, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    },
+                    {
+                        label: 'Expenses',
+                        data: dailyData.map(d => d.expense),
+                        borderColor: '#dc2626',
+                        backgroundColor: 'rgba(220, 38, 38, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    },
+                    {
+                        label: 'Profit',
+                        data: dailyData.map(d => d.profit),
+                        borderColor: '#6366f1',
+                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    }
+                ]
             },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: {
-                        callback: function(value) {
-                            return '₦' + value.toLocaleString();
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom'
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: function(value) {
+                                return '₦' + value.toLocaleString();
+                            }
                         }
                     }
                 }
             }
-        }
-    });
+        });
+    }
 
     // Revenue Source Pie Chart
-    const revenueSourceCtx = document.getElementById('revenueSourceChart').getContext('2d');
-    const revenueSources = @json($revenueBySource);
-    
-    new Chart(revenueSourceCtx, {
-        type: 'doughnut',
-        data: {
-            labels: Object.keys(revenueSources).map(k => k.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())),
-            datasets: [{
-                data: Object.values(revenueSources),
-                backgroundColor: [
-                    '#16a34a', '#22c55e', '#4ade80', '#86efac',
-                    '#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd'
-                ]
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    position: 'right'
+    const revenueSourceCanvas = document.getElementById('revenueSourceChart');
+    if (revenueSourceCanvas) {
+        const existingRevenueSourceChart = Chart.getChart(revenueSourceCanvas);
+        if (existingRevenueSourceChart) {
+            existingRevenueSourceChart.destroy();
+        }
+
+        const revenueSourceCtx = revenueSourceCanvas.getContext('2d');
+
+        new Chart(revenueSourceCtx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(revenueSources).map(k => k.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())),
+                datasets: [{
+                    data: Object.values(revenueSources),
+                    backgroundColor: [
+                        '#16a34a', '#22c55e', '#4ade80', '#86efac',
+                        '#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd'
+                    ]
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'right'
+                    }
                 }
             }
-        }
-    });
+        });
+    }
 
     // Export function
     function exportReport(format) {

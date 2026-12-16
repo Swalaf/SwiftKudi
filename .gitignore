@@ -63,7 +63,7 @@ temp/
 cookies
 login_headers.txt
 SSH
-Settings
+/Settings/
 
 # Development documentation (not needed in production)
 CODE_FLOW_DETAILED.md
@@ -73,3 +73,4 @@ IMPLEMENTATION_CHECKLIST.md
 IMPLEMENTATION_COMPLETE.md
 MARKETPLACE_AUDIT_REPORT.md
 TASK_CREATION_FLOW.md
+.opencode

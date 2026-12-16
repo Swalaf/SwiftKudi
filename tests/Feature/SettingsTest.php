@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use Tests\TestCase;
 use App\Models\User;
 use App\Models\SystemSetting;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class SettingsTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_super_admin_can_view_settings()
     {
         $admin = User::factory()->create([ 'is_admin' => true ]);

@@ -91,9 +91,19 @@
 
         <!-- Activations Table -->
         <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 overflow-hidden">
+            <form id="bulk-form-activations" action="{{ route('admin.activations.bulk-delete') }}" method="POST">@csrf</form>
+            <div id="bulk-toolbar-activations" class="hidden px-6 py-3 bg-red-100 dark:bg-red-500/10 border-b border-red-200 dark:border-red-500/20 flex items-center justify-between">
+                <span class="text-sm text-red-600 dark:text-red-400 font-medium"><span id="bulk-count-activations">0</span> selected</span>
+                <button type="button" onclick="submitBulkDelete('activations')" class="px-4 py-1.5 bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/30 rounded-lg text-sm font-medium transition-colors">
+                    <i class="fas fa-trash mr-2"></i>Delete Selected
+                </button>
+            </div>
             <table class="min-w-full divide-y divide-gray-200 dark:divide-dark-700">
                 <thead class="bg-gray-50 dark:bg-dark-800">
                     <tr>
+                        <th class="px-4 py-3 w-10">
+                            <input type="checkbox" id="select-all-activations" class="bulk-select-all w-4 h-4 rounded cursor-pointer" data-target="bulk-cb-activations">
+                        </th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">User</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Type</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Amount</th>
@@ -107,6 +117,9 @@
                 <tbody class="divide-y divide-gray-200 dark:divide-dark-700">
                     @forelse($activations as $activation)
                     <tr class="hover:bg-gray-50 dark:hover:bg-dark-800 transition-colors">
+                        <td class="px-4 py-4">
+                            <input type="checkbox" name="ids[]" value="{{ $activation->id }}" class="bulk-cb-activations w-4 h-4 rounded cursor-pointer">
+                        </td>
                         <td class="px-6 py-4 whitespace-nowrap">
                             <div class="flex items-center">
                                 <div class="h-10 w-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">
@@ -165,14 +178,23 @@
                             {{ $activation->created_at->format('M d, Y H:i') }}
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                            <a href="{{ route('admin.activations.show', $activation) }}" class="text-indigo-600 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300">
-                                <i class="fas fa-eye"></i>
-                            </a>
+                            <div class="flex items-center justify-end gap-3">
+                                <a href="{{ route('admin.activations.show', $activation) }}" class="text-indigo-600 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300">
+                                    <i class="fas fa-eye"></i>
+                                </a>
+                                <form method="POST" action="{{ route('admin.activations.delete', $activation) }}" onsubmit="return confirm('Delete this activation record?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="text-gray-400 hover:text-red-400 transition-colors" title="Delete">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="8" class="px-6 py-12 text-center text-gray-500 dark:text-gray-400">
+                        <td colspan="9" class="px-6 py-12 text-center text-gray-500 dark:text-gray-400">
                             <i class="fas fa-rocket text-4xl mb-4 opacity-50"></i>
                             <p>No activations found</p>
                         </td>

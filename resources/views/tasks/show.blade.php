@@ -1,6 +1,8 @@
 @extends('layouts.app')
 
 @section('title', $task->title . ' - SwiftKudi')
+@section('meta_description', \Illuminate\Support\Str::limit(strip_tags($task->description), 155))
+@section('canonical', route('tasks.show', $task))
 
 @section('content')
 <div class="py-6">
@@ -9,6 +11,18 @@
         <a href="{{ route('tasks.index') }}" class="text-indigo-400 hover:text-indigo-300 mb-4 inline-block transition">
             <i class="fas fa-arrow-left mr-2"></i> Back to Tasks
         </a>
+
+        @if(session('success'))
+            <div class="mb-4 p-4 rounded-lg bg-emerald-900/20 border border-emerald-700 text-emerald-300">
+                <i class="fas fa-check-circle mr-2"></i>{{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('error'))
+            <div class="mb-4 p-4 rounded-lg bg-red-900/20 border border-red-700 text-red-300">
+                <i class="fas fa-exclamation-circle mr-2"></i>{{ session('error') }}
+            </div>
+        @endif
 
         <!-- Task Details -->
         <div class="bg-gray-800 rounded-xl shadow-lg p-6 mb-6 border border-gray-700">
@@ -27,22 +41,29 @@
             </div>
 
             <h1 class="text-2xl font-bold text-white mb-4">{{ $task->title }}</h1>
+@include('partials.share-buttons', ['shareTitle' => $task->title])
+
+            <div class="mb-5 flex flex-wrap gap-2 text-xs">
+                <span class="rounded-full border border-gray-600 bg-gray-700 px-3 py-1 text-gray-200">{{ $task->location_label }}</span>
+                <span class="rounded-full border border-gray-600 bg-gray-700 px-3 py-1 text-gray-200">{{ $task->origin_label }}</span>
+                @if($task->source_name)<span class="rounded-full border border-gray-600 bg-gray-700 px-3 py-1 text-gray-200">Source: {{ $task->source_name }}</span>@endif
+            </div>
             
-            <p class="text-gray-300 mb-6">{{ $task->description }}</p>
+            @include('partials.promo-description', ['text' => $task->description, 'class' => 'text-gray-300 mb-6 whitespace-pre-line', 'tag' => 'p'])
 
             <!-- Task Stats -->
-            <div class="grid grid-cols-3 gap-4 mb-6">
-                <div class="text-center p-4 bg-gray-700/50 rounded-lg border border-gray-600">
-                    <div class="text-2xl font-bold text-emerald-400">₦{{ number_format($task->worker_reward_per_task, 2) }}</div>
-                    <div class="text-sm text-gray-400">Reward</div>
+            <div class="grid grid-cols-3 gap-2 sm:gap-4 mb-6">
+                <div class="text-center p-2 sm:p-4 bg-gray-700/50 rounded-lg border border-gray-600">
+                    <div class="text-lg sm:text-2xl font-bold text-emerald-400">{{ $task->formatMoney($task->worker_reward_per_task, fmod((float) $task->worker_reward_per_task, 1) ? 2 : 0) }}</div>
+                    <div class="text-xs sm:text-sm text-gray-400">Reward</div>
                 </div>
-                <div class="text-center p-4 bg-gray-700/50 rounded-lg border border-gray-600">
-                    <div class="text-2xl font-bold text-white">{{ $task->completed_slots }}/{{ $task->quantity }}</div>
-                    <div class="text-sm text-gray-400">Completed</div>
+                <div class="text-center p-2 sm:p-4 bg-gray-700/50 rounded-lg border border-gray-600">
+                    <div class="text-lg sm:text-2xl font-bold text-white">{{ $task->quantity > 0 ? $task->completed_slots.'/'.$task->quantity : 'Ongoing' }}</div>
+                    <div class="text-xs sm:text-sm text-gray-400">Completed</div>
                 </div>
-                <div class="text-center p-4 bg-gray-700/50 rounded-lg border border-gray-600">
-                    <div class="text-2xl font-bold text-amber-400">{{ $task->quantity - $task->completed_slots }}</div>
-                    <div class="text-sm text-gray-400">Remaining</div>
+                <div class="text-center p-2 sm:p-4 bg-gray-700/50 rounded-lg border border-gray-600">
+                    <div class="text-lg sm:text-2xl font-bold text-amber-400">{{ $task->quantity > 0 ? max(0, $task->quantity - $task->completed_slots) : 'Open' }}</div>
+                    <div class="text-xs sm:text-sm text-gray-400">Remaining</div>
                 </div>
             </div>
 
@@ -79,6 +100,17 @@
         </div>
 
         <!-- Submit Form or Status -->
+        <div id="take-action" class="scroll-mt-24"></div>
+        @guest
+        <div class="bg-gray-800 rounded-xl shadow-lg p-6 border border-gray-700 text-center">
+            <h2 class="text-lg font-bold text-white">Interested in this task?</h2>
+            <p class="mt-2 text-sm text-gray-400">Create a free account to complete the task and submit your work.</p>
+            <div class="mt-5 flex flex-col justify-center gap-3 sm:flex-row">
+                <a href="{{ route('register', ['redirect' => url()->current()]) }}" class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-6 py-3 rounded-lg font-medium hover:from-indigo-700 hover:to-purple-700 transition">Sign up to participate</a>
+                <a href="{{ route('login', ['redirect' => url()->current()]) }}" class="border border-gray-600 text-gray-200 px-6 py-3 rounded-lg font-medium hover:bg-gray-700 transition">Log in</a>
+            </div>
+        </div>
+        @else
         @if($existingSubmission)
         <div class="bg-gray-800 rounded-xl shadow-lg p-6 border border-gray-700">
             <h2 class="text-lg font-bold text-white mb-4">Your Submission</h2>
@@ -171,17 +203,19 @@
             </form>
         </div>
         @endif
+        @endguest
     </div>
 </div>
 
 {{-- Client-side validation for file uploads --}}
 <script>
     (function(){
+        const taskShowConfig = document.getElementById('task-show-config');
         const form = document.querySelector('form[action*="/submit"]');
         if (!form) return;
 
         const fileInput = document.querySelector('input[type="file"][name^="proof_data"]');
-        const maxMB = {{ $clientMaxMB ?? 64 }}; // client-side limit (MB) driven by server-side variable
+        const maxMB = Number(taskShowConfig?.dataset.maxFileMb || 64); // client-side limit (MB) driven by server-side variable
         const maxBytes = maxMB * 1024 * 1024;
 
         function showError(msg) {
@@ -231,4 +265,15 @@
     })();
 </script>
 
+<div
+    id="task-show-config"
+    class="hidden"
+    data-max-file-mb="{{ (int) ($clientMaxMB ?? 64) }}"
+></div>
+
+@include('partials.mobile-action', [
+    'label' => auth()->guest() ? 'Join free to start' : (isset($existingSubmission) && $existingSubmission ? 'View your submission' : 'Start this task'),
+    'href' => '#take-action',
+    'note' => (float) $task->worker_reward_per_task > 0 ? 'Earn '.$task->formatMoney($task->worker_reward_per_task, fmod((float) $task->worker_reward_per_task, 1) ? 2 : 0) : null,
+])
 @endsection

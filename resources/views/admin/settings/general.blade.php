@@ -75,6 +75,27 @@
                 </div>
             </div>
 
+            <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 mb-6">
+                <div class="px-6 py-5 border-b border-gray-200 dark:border-dark-700">
+                    <div class="flex items-center">
+                        <div class="w-10 h-10 rounded-xl bg-violet-100 dark:bg-violet-500/20 flex items-center justify-center mr-3"><i class="fas fa-chart-line text-violet-600 dark:text-violet-400"></i></div>
+                        <div><h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Google measurement</h3><p class="text-sm text-gray-500 dark:text-gray-400">Connect GA4 and verify ownership in Search Console.</p></div>
+                    </div>
+                </div>
+                <div class="px-6 py-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div>
+                        <label for="google_analytics_measurement_id" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">GA4 measurement ID</label>
+                        <input type="text" name="google_analytics_measurement_id" id="google_analytics_measurement_id" value="{{ old('google_analytics_measurement_id', $settingsByKey['google_analytics_measurement_id'] ?? '') }}" class="w-full rounded-xl border-gray-200 dark:border-dark-700 dark:bg-dark-800 focus:border-indigo-500 focus:ring-indigo-500" placeholder="G-XXXXXXXXXX" autocomplete="off">
+                        @error('google_analytics_measurement_id')<p class="mt-1 text-xs text-red-400">Enter a valid GA4 ID beginning with G-.</p>@enderror
+                    </div>
+                    <div>
+                        <label for="google_site_verification" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Search Console verification token</label>
+                        <input type="text" name="google_site_verification" id="google_site_verification" value="{{ old('google_site_verification', $settingsByKey['google_site_verification'] ?? '') }}" class="w-full rounded-xl border-gray-200 dark:border-dark-700 dark:bg-dark-800 focus:border-indigo-500 focus:ring-indigo-500" placeholder="Token from the HTML tag method" autocomplete="off">
+                        @error('google_site_verification')<p class="mt-1 text-xs text-red-400">Paste only the token inside the tag's content attribute.</p>@enderror
+                    </div>
+                </div>
+            </div>
+
             <!-- Platform Settings -->
             <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 mb-6">
                 <div class="px-6 py-5 border-b border-gray-200 dark:border-dark-700">

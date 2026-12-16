@@ -179,19 +179,11 @@
 
             <!-- Item Type Selection -->
             <div>
-                <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                <p class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                     <i class="fas fa-tag mr-2 text-pink-500"></i>
                     What would you like to boost?
-                </label>
-                <select name="target_type" id="target-type-select" 
-                        class="w-full px-4 py-3 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-600 rounded-xl text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-pink-500 focus:border-transparent"
-                        onchange="loadItems(this.value)">
-                    <option value="">Select item type...</option>
-                    <option value="task">Task</option>
-                    <option value="service">Professional Service</option>
-                    <option value="product">Digital Product</option>
-                    <option value="growth">Growth Listing</option>
-                </select>
+                </p>
+                @include('partials.choice-cards', ['name' => 'target_type', 'id' => 'target-type-choices', 'label' => 'What would you like to boost?', 'required' => true, 'columns' => 2, 'onchange' => 'loadItems(this.value)', 'selected' => '', 'options' => ['job' => ['Job or gig', null, 'fa-briefcase'], 'service' => ['Service', null, 'fa-handshake'], 'product' => ['Digital product', null, 'fa-cloud-arrow-down'], 'growth' => ['Growth listing', null, 'fa-chart-line']]])
             </div>
 
             <!-- Item Selection -->
@@ -246,7 +238,7 @@
         document.getElementById('modal-duration-display').textContent = duration;
         
         // Reset selections
-        document.getElementById('target-type-select').value = '';
+        document.querySelectorAll('#target-type-choices input').forEach(input => { input.checked = false; });
         document.getElementById('items-container').classList.add('hidden');
         document.getElementById('no-items-message').classList.add('hidden');
         document.getElementById('submit-boost-btn').disabled = true;
@@ -283,7 +275,7 @@
             
             // Update create link based on type
             const createLinks = {
-                'task': '{{ route("tasks.create") }}',
+                'job': '{{ route("jobs.create") }}',
                 'service': '{{ route("professional-services.create") }}',
                 'product': '{{ route("digital-products.create") }}',
                 'growth': '{{ route("growth.create") }}'

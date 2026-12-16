@@ -24,6 +24,12 @@
 
         <!-- Mobile Cards View -->
         <div class="lg:hidden space-y-4">
+            <div class="flex items-center justify-between bg-dark-900 border border-dark-700 rounded-xl p-3">
+                <p class="text-sm text-gray-300">Select logs to delete</p>
+                <button type="button" onclick="submitBulkDelete('fraud-logs')" class="px-3 py-1.5 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg text-xs font-medium transition-colors">
+                    <i class="fas fa-trash mr-1"></i>Delete Selected
+                </button>
+            </div>
             @forelse($logs as $log)
             <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-4">
                 <div class="flex items-start justify-between mb-3">
@@ -36,15 +42,18 @@
                             <p class="text-sm text-gray-400">{{ optional($log->user)->name ?? 'System' }}</p>
                         </div>
                     </div>
-                    @if($log->is_resolved)
-                    <span class="px-2 py-1 rounded-full text-xs font-semibold bg-green-500/20 text-green-400">
-                        Resolved
-                    </span>
-                    @else
-                    <span class="px-2 py-1 rounded-full text-xs font-semibold bg-red-500/20 text-red-400">
-                        Open
-                    </span>
-                    @endif
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" name="ids[]" value="{{ $log->id }}" class="bulk-cb-fraud-logs w-4 h-4 rounded cursor-pointer">
+                        @if($log->is_resolved)
+                        <span class="px-2 py-1 rounded-full text-xs font-semibold bg-green-500/20 text-green-400">
+                            Resolved
+                        </span>
+                        @else
+                        <span class="px-2 py-1 rounded-full text-xs font-semibold bg-red-500/20 text-red-400">
+                            Open
+                        </span>
+                        @endif
+                    </div>
                 </div>
                 
                 <div class="bg-dark-800 rounded-lg p-3 mb-3">
@@ -72,6 +81,13 @@
                     </button>
                 </form>
                 @endif
+                <form method="POST" action="{{ route('admin.fraud-logs.delete', $log) }}" class="mt-2" onsubmit="return confirm('Delete this fraud log permanently?')">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="w-full px-4 py-2.5 rounded-xl bg-gray-500/20 text-gray-400 hover:bg-red-500/20 hover:text-red-400 transition-colors text-sm font-medium">
+                        <i class="fas fa-trash mr-2"></i>Delete
+                    </button>
+                </form>
             </div>
             @empty
             <div class="bg-dark-900 rounded-2xl shadow-lg border border-dark-700 p-8 text-center">
@@ -90,10 +106,20 @@
 
         <!-- Desktop Table View -->
         <div class="hidden lg:block bg-dark-900 rounded-2xl shadow-lg border border-dark-700 overflow-hidden">
+            <form id="bulk-form-fraud-logs" action="{{ route('admin.fraud-logs.bulk-delete') }}" method="POST">@csrf</form>
+            <div id="bulk-toolbar-fraud-logs" class="hidden px-6 py-3 bg-red-500/10 border-b border-red-500/20 flex items-center justify-between">
+                <span class="text-sm text-red-400 font-medium"><span id="bulk-count-fraud-logs">0</span> selected</span>
+                <button type="button" onclick="submitBulkDelete('fraud-logs')" class="px-4 py-1.5 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg text-sm font-medium transition-colors">
+                    <i class="fas fa-trash mr-2"></i>Delete Selected
+                </button>
+            </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-dark-700">
                     <thead class="bg-dark-800">
                         <tr>
+                            <th class="px-4 py-3 w-10">
+                                <input type="checkbox" id="select-all-fraud-logs" class="bulk-select-all w-4 h-4 rounded cursor-pointer" data-target="bulk-cb-fraud-logs">
+                            </th>
                             <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">#</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">User</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold text-gray-400 uppercase">Description</th>
@@ -106,6 +132,9 @@
                     <tbody class="bg-dark-900 divide-y divide-dark-700">
                         @forelse($logs as $log)
                         <tr class="hover:bg-dark-800 transition-colors">
+                            <td class="px-4 py-4">
+                                <input type="checkbox" name="ids[]" value="{{ $log->id }}" class="bulk-cb-fraud-logs w-4 h-4 rounded cursor-pointer">
+                            </td>
                             <td class="px-6 py-4 text-sm text-gray-300">{{ $log->id }}</td>
                             <td class="px-6 py-4 text-sm text-white">{{ optional($log->user)->name ?? 'System' }}</td>
                             <td class="px-6 py-4 text-sm text-gray-300">{{ Str::limit($log->description ?? $log->message ?? '—', 80) }}</td>
@@ -123,21 +152,28 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4">
-                                @if(!$log->is_resolved)
-                                <form method="POST" action="{{ route('admin.fraud-logs.resolve', $log) }}">
-                                    @csrf
-                                    <button type="submit" class="px-4 py-2 rounded-lg bg-green-500/20 text-green-400 hover:bg-green-500/30 transition-colors text-sm">
-                                        <i class="fas fa-check mr-1"></i>Resolve
-                                    </button>
-                                </form>
-                                @else
-                                <span class="text-sm text-gray-500">—</span>
-                                @endif
+                                <div class="flex gap-2">
+                                    @if(!$log->is_resolved)
+                                    <form method="POST" action="{{ route('admin.fraud-logs.resolve', $log) }}">
+                                        @csrf
+                                        <button type="submit" class="px-4 py-2 rounded-lg bg-green-500/20 text-green-400 hover:bg-green-500/30 transition-colors text-sm">
+                                            <i class="fas fa-check mr-1"></i>Resolve
+                                        </button>
+                                    </form>
+                                    @endif
+                                    <form method="POST" action="{{ route('admin.fraud-logs.delete', $log) }}" onsubmit="return confirm('Delete this fraud log permanently?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="px-3 py-2 rounded-lg bg-gray-500/20 text-gray-400 hover:bg-red-500/20 hover:text-red-400 transition-colors text-sm" title="Delete">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-8 text-sm text-gray-400 text-center">
+                            <td colspan="8" class="px-6 py-8 text-sm text-gray-400 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-shield-alt text-gray-600 text-2xl mb-2"></i>
                                     No fraud logs found.

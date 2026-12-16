@@ -32,8 +32,8 @@
             <div class="bg-white dark:bg-dark-900 rounded-2xl shadow-lg shadow-gray-200/50 dark:shadow-dark-950/50 border border-gray-100 dark:border-dark-700 mb-6">
                 <div class="px-6 py-5 border-b border-gray-200 dark:border-dark-700">
                     <div class="flex items-center">
-                        <div class="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-500/20 flex items-center justify-center mr-3">
-                            <i class="fas fa-user-shield text-red-600 dark:text-red-400"></i>
+                        <div class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 flex items-center justify-center mr-3">
+                            <i class="fas fa-user-shield text-indigo-600 dark:text-indigo-400"></i>
                         </div>
                         <div>
                             <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Account Security</h3>
@@ -49,7 +49,7 @@
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer">
                             <input type="checkbox" name="ip_tracking_enabled" value="true"
-                                {{ (($settingsByKey['ip_tracking_enabled'] ?? true) === 'true' || $settingsByKey['ip_tracking_enabled'] ?? true) ? 'checked' : '' }}
+                                {{ (filter_var(($settingsByKey['ip_tracking_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                 class="sr-only peer">
                             <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                         </label>
@@ -62,7 +62,7 @@
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer">
                             <input type="checkbox" name="device_fingerprinting_enabled" value="true"
-                                {{ (($settingsByKey['device_fingerprinting_enabled'] ?? true) === 'true' || $settingsByKey['device_fingerprinting_enabled'] ?? true) ? 'checked' : '' }}
+                                {{ (filter_var(($settingsByKey['device_fingerprinting_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                 class="sr-only peer">
                             <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                         </label>
@@ -102,7 +102,7 @@
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer">
                             <input type="checkbox" name="self_task_prevention" value="true"
-                                {{ (($settingsByKey['self_task_prevention'] ?? true) === 'true' || $settingsByKey['self_task_prevention'] ?? true) ? 'checked' : '' }}
+                                {{ (filter_var(($settingsByKey['self_task_prevention'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                 class="sr-only peer">
                             <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                         </label>
@@ -115,7 +115,7 @@
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer">
                             <input type="checkbox" name="fraud_auto_flagging" value="true"
-                                {{ (($settingsByKey['fraud_auto_flagging'] ?? true) === 'true' || $settingsByKey['fraud_auto_flagging'] ?? true) ? 'checked' : '' }}
+                                {{ (filter_var(($settingsByKey['fraud_auto_flagging'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                 class="sr-only peer">
                             <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                         </label>
@@ -144,11 +144,30 @@
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer">
                             <input type="checkbox" name="rate_limiting_enabled" value="true"
-                                {{ (($settingsByKey['rate_limiting_enabled'] ?? true) === 'true' || $settingsByKey['rate_limiting_enabled'] ?? true) ? 'checked' : '' }}
+                                {{ (filter_var(($settingsByKey['rate_limiting_enabled'] ?? true), FILTER_VALIDATE_BOOLEAN)) ? 'checked' : '' }}
                                 class="sr-only peer">
                             <div class="w-11 h-6 bg-gray-200 dark:bg-dark-700 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                         </label>
                     </div>
+
+                    <div class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-gray-100 dark:border-dark-700 pt-5">
+                        @foreach([
+                            ['login_rate_limit_attempts', 'Login attempts', 5, 1, 50],
+                            ['login_rate_limit_minutes', 'Login lockout (minutes)', 5, 1, 1440],
+                            ['registration_rate_limit_attempts', 'Registration attempts', 5, 1, 50],
+                            ['registration_rate_limit_minutes', 'Registration window (minutes)', 15, 1, 1440],
+                            ['password_reset_rate_limit_attempts', 'Password reset attempts', 5, 1, 50],
+                            ['password_reset_rate_limit_minutes', 'Password reset window (minutes)', 15, 1, 1440],
+                            ['verification_rate_limit_attempts', 'Verification/resend attempts', 6, 1, 50],
+                            ['verification_rate_limit_minutes', 'Verification window (minutes)', 1, 1, 1440],
+                        ] as [$key, $label, $default, $min, $max])
+                            <div>
+                                <label for="{{ $key }}" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{{ $label }}</label>
+                                <input type="number" name="{{ $key }}" id="{{ $key }}" value="{{ old($key, $settingsByKey[$key] ?? $default) }}" min="{{ $min }}" max="{{ $max }}" class="w-full rounded-xl border-gray-200 dark:border-dark-700 dark:bg-dark-800 focus:border-indigo-500 focus:ring-indigo-500 dark:text-white">
+                            </div>
+                        @endforeach
+                    </div>
+                    <p class="mt-4 text-xs leading-5 text-gray-500 dark:text-gray-400">These values control public sign-in, registration, password-reset and verification endpoints. Users receive a friendly retry time when a limit is reached.</p>
                 </div>
             </div>
 

@@ -59,6 +59,19 @@ class MarketplaceConversation extends Model
         $this->unreadMessages()->update(['is_read' => true]);
     }
 
+    /**
+     * Mark the messages the other person sent as read for this member.
+     */
+    public function markAsReadFor($userId)
+    {
+        $this->unreadMessages()->where('sender_id', '!=', $userId)->update(['is_read' => true]);
+    }
+
+    public function hasParticipant($userId): bool
+    {
+        return (int) $this->buyer_id === (int) $userId || (int) $this->seller_id === (int) $userId;
+    }
+
     public function close()
     {
         $this->update(['status' => 'closed']);
@@ -81,18 +94,24 @@ class MarketplaceConversation extends Model
         });
     }
 
-    public static function findOrCreate($type, $referenceId, $buyerId, $sellerId)
+    /** The existing conversation between two members about one listing, either way round. */
+    public static function between($type, $referenceId, $userA, $userB): ?self
     {
-        $conversation = self::where('type', $type)
+        return self::where('type', $type)
             ->where('reference_id', $referenceId)
-            ->where(function ($q) use ($buyerId, $sellerId) {
-                $q->where(function ($q2) use ($buyerId, $sellerId) {
-                    $q2->where('buyer_id', $buyerId)->where('seller_id', $sellerId);
-                })->orWhere(function ($q2) use ($buyerId, $sellerId) {
-                    $q2->where('buyer_id', $sellerId)->where('seller_id', $buyerId);
+            ->where(function ($q) use ($userA, $userB) {
+                $q->where(function ($q2) use ($userA, $userB) {
+                    $q2->where('buyer_id', $userA)->where('seller_id', $userB);
+                })->orWhere(function ($q2) use ($userA, $userB) {
+                    $q2->where('buyer_id', $userB)->where('seller_id', $userA);
                 });
             })
             ->first();
+    }
+
+    public static function findOrCreate($type, $referenceId, $buyerId, $sellerId)
+    {
+        $conversation = self::between($type, $referenceId, $buyerId, $sellerId);
 
         if (!$conversation) {
             $conversation = self::create([

@@ -9,9 +9,16 @@ use App\Models\TaskCompletion;
 use App\Models\TaskBundle;
 use App\Models\Badge;
 use App\Models\Referral;
+use App\Models\Job;
+use App\Models\JobApplication;
+use App\Models\Contract;
+use App\Models\ContractMilestone;
+use App\Models\MarketplaceConversation;
+use App\Models\MarketplaceMessage;
 use App\Services\SwiftKudiService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 
 class DashboardController extends Controller
 {
@@ -21,10 +28,16 @@ class DashboardController extends Controller
     public function index()
     {
         $user = Auth::user();
+        /** @var \App\Models\User $user */
+
         $wallet = $user->wallet;
 
         // Check activation status
         $isActivated = $wallet && $wallet->is_activated;
+        
+        // Get activation fee settings
+        $activationFeeEnabled = \App\Models\SystemSetting::isCompulsoryActivationFee();
+        $activationFee = $activationFeeEnabled ? \App\Models\SystemSetting::getActivationFeeForUser(false) : 0;
 
         // Get stats based on role
         $stats = $this->getUserStats($user, $wallet);
@@ -54,12 +67,17 @@ class DashboardController extends Controller
 
         // Gamification data
         $levelProgress = $user->getXpProgress();
-        $badges = $user->badges()->with('badge')->get();
-        $earnedBadgeIds = $user->badges->pluck('badge_id')->toArray();
+        $badges = $user->badges()->get();
+        $earnedBadgeIds = $user->badges->pluck('id')->toArray();
         $availableBadges = Badge::whereNotIn('id', $earnedBadgeIds)->get();
 
         // Referral info
         $referralCode = $user->referral_code;
+        if (empty($referralCode)) {
+            $referralCode = User::generateReferralCode($user->name ?? $user->email ?? (string) $user->id);
+            $user->referral_code = $referralCode;
+            $user->save();
+        }
         $referrals = Referral::where('user_id', $user->id)->count();
         $activatedReferrals = Referral::where('user_id', $user->id)
             ->where('is_activated', true)
@@ -100,18 +118,83 @@ class DashboardController extends Controller
             ? collect([$referralTask])->concat($regularTasks)
             : $regularTasks;
 
+        // Marketplace-first dashboard data. These queries use real job, proposal,
+        // contract, milestone and messaging records so the dashboard prioritizes
+        // next actions rather than decorative analytics.
+        $userId = $user->id;
+        $isFreelancer = $user->account_type === 'freelancer' || $user->freelancerProfile()->exists();
+        $isClient = $user->account_type === 'buyer' || Job::ofOrigin('native')->where('user_id', $userId)->exists();
+
+        $unreadMessages = MarketplaceMessage::whereHas('conversation', function ($query) use ($userId) {
+            $query->where(function ($q) use ($userId) {
+                $q->where('buyer_id', $userId)->orWhere('seller_id', $userId);
+            });
+        })->where('sender_id', '!=', $userId)->where('is_read', false)->count();
+
+        $activeContractsCount = Contract::where(function ($query) use ($userId) {
+            $query->where('client_id', $userId)->orWhere('freelancer_id', $userId);
+        })->where('status', Contract::STATUS_ACTIVE)->count();
+
+        $submittedForReviewCount = ContractMilestone::where('status', ContractMilestone::STATUS_SUBMITTED)
+            ->whereHas('contract', fn ($query) => $query->where('client_id', $userId))
+            ->count();
+
+        $revisionRequestedCount = ContractMilestone::where('status', ContractMilestone::STATUS_REVISION_REQUESTED)
+            ->whereHas('contract', fn ($query) => $query->where('freelancer_id', $userId))
+            ->count();
+
+        $proposalsSentCount = JobApplication::where('user_id', $userId)->count();
+        $proposalsReceivedCount = JobApplication::whereHas('job', fn ($query) => $query->ofOrigin('native')->where('user_id', $userId))
+            ->whereIn('status', ['pending', 'reviewing', 'shortlisted'])
+            ->count();
+        $activeJobsCount = Job::active()->ofOrigin('native')->where('user_id', $userId)->count();
+
+        $marketplaceStats = compact(
+            'unreadMessages', 'activeContractsCount', 'submittedForReviewCount',
+            'revisionRequestedCount', 'proposalsSentCount', 'proposalsReceivedCount', 'activeJobsCount'
+        );
+        $marketplaceStats['is_freelancer'] = $isFreelancer;
+        $marketplaceStats['is_client'] = $isClient;
+
+        $recentMarketplaceContracts = Contract::with(['client', 'freelancer', 'milestones'])
+            ->where(function ($query) use ($userId) {
+                $query->where('client_id', $userId)->orWhere('freelancer_id', $userId);
+            })
+            ->latest('updated_at')
+            ->limit(5)
+            ->get();
+
+        $discovery = app(\App\Services\DiscoveryFeed::class);
+        $country = $discovery->country(request());
+        $recommendedJobs = $discovery->curate(Job::active()->gigListings()->with(['category','user'])->where('user_id','!=',$userId)->latest()->limit(800)->get()->filter(fn ($job) => $discovery->isGig($job)), $country, 4);
+        $personalPreferences=app(\App\Services\PersonalExperience::class)->preferences(request());
+        if(!empty($personalPreferences['country'])){
+            $personalPreferences['country']=$country ?: $personalPreferences['country'];
+            $recommendedJobs=app(\App\Services\Matchmaker::class)->find(array_merge($personalPreferences,['goal'=>'gigs','_user_id'=>$userId]))->pluck('record')->reject(fn($job)=>$job->user_id===$userId)->take(4)->values();
+        }
+        $savedJobIds = \App\Models\JobBookmark::where('user_id',$userId)->pluck('job_id')->all();
+
+        $recentClientJobs = $isClient
+            ? Job::withCount('applications')->ofOrigin('native')->where('user_id', $userId)->latest()->limit(5)->get()
+            : collect();
+
         // Featured bundles
         $featuredBundles = TaskBundle::where('is_active', true)
-            ->whereNull('expires_at')
-            ->orWhere('expires_at', '>', now())
+            ->where(function ($query) {
+                $query->whereNull('expires_at')->orWhere('expires_at', '>', now());
+            })
             ->take(3)
             ->get();
 
         // Recent tasks (created by user)
-        $myTasks = $user->tasks()->withCount('completions')->get();
+        $myTasks = $user->tasks()->withCount(['completions as completions_count' => function ($query) {
+            $query->where('status', TaskCompletion::STATUS_APPROVED);
+        }])->get();
 
         return view('dashboard', compact(
             'user',
+            'country',
+            'savedJobIds',
             'wallet',
             'isActivated',
             'stats',
@@ -126,7 +209,13 @@ class DashboardController extends Controller
             'availableTasks',
             'referralTask',
             'featuredBundles',
-            'myTasks'
+            'myTasks',
+            'activationFeeEnabled',
+            'activationFee',
+            'marketplaceStats',
+            'recentMarketplaceContracts',
+            'recommendedJobs',
+            'recentClientJobs'
         ));
     }
 
@@ -188,11 +277,23 @@ class DashboardController extends Controller
     public function worker()
     {
         $user = Auth::user();
-        $wallet = $user->wallet;
+        /** @var \App\Models\User $user */
+        $wallet = $user->wallet ?? Wallet::firstOrCreate(
+            ['user_id' => $user->id],
+            [
+                'withdrawable_balance' => 0,
+                'promo_credit_balance' => 0,
+                'total_earned' => 0,
+                'total_spent' => 0,
+                'pending_balance' => 0,
+                'escrow_balance' => 0,
+            ]
+        );
 
-        if (!$wallet || !$wallet->is_activated) {
-            return redirect()->route('wallet.activate')
-                ->with('info', 'Please activate your account to start earning.');
+        if (!$wallet->is_activated && !session()->has('activation_skip_notice_dismissed')) {
+            session()->flash('info', \App\Services\OnboardingSettingsService::activationDeferredToWithdrawal()
+                ? 'You can start earning right away. The one-time activation comes out of your earnings at your first withdrawal.'
+                : 'Activation is optional for now. You can continue and activate later when you want to unlock withdrawals.');
         }
 
         // Ensure permanent referral task exists
@@ -238,6 +339,7 @@ class DashboardController extends Controller
     public function client()
     {
         $user = Auth::user();
+        /** @var \App\Models\User $user */
         $wallet = $user->wallet;
 
         // My campaigns (tasks)
@@ -301,6 +403,7 @@ class DashboardController extends Controller
         }
 
         $currentUser = Auth::user();
+        /** @var \App\Models\User $currentUser */
         $currentUserRank = null;
 
         if ($type === 'earners') {
@@ -335,6 +438,7 @@ class DashboardController extends Controller
     public function profile()
     {
         $user = Auth::user();
+        /** @var \App\Models\User $user */
         $wallet = $user->wallet;
         $stats = [
             'tasks_completed' => TaskCompletion::where('user_id', $user->id)->approved()->count(),
@@ -354,6 +458,7 @@ class DashboardController extends Controller
     public function updateProfile(Request $request)
     {
         $user = Auth::user();
+        /** @var \App\Models\User $user */
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -364,5 +469,31 @@ class DashboardController extends Controller
 
         return redirect()->back()
             ->with('success', 'Profile updated successfully.');
+    }
+
+    public function deleteAccount(Request $request)
+    {
+        try {
+            $user = $request->user();
+
+            if (!$user) {
+                return redirect()->route('login');
+            }
+
+            Auth::logout();
+            $user->delete();
+
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect('/')->with('success', 'Your account has been deleted successfully.');
+        } catch (\Throwable $e) {
+            Log::error('User failed to delete own account', [
+                'user_id' => optional($request->user())->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()->with('error', 'Unable to delete your account right now.');
+        }
     }
 }

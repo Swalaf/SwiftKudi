@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 
 class SystemSetting extends Model
 {
@@ -40,9 +41,10 @@ class SystemSetting extends Model
     const GROUP_MODULES = 'modules';
     const GROUP_ESCROW = 'escrow';
     const GROUP_VERIFICATION = 'verification';
-    const GROUP_BOOST = 'boost';
+const GROUP_BOOST = 'boost';
+     const GROUP_REVIEW = 'review';
 
-    const GROUPS = [
+     const GROUPS = [
         self::GROUP_GENERAL => 'General',
         self::GROUP_SMTP => 'Email/SMTP',
         self::GROUP_EMAIL_TEMPLATES => 'Email Templates',
@@ -61,6 +63,7 @@ class SystemSetting extends Model
         self::GROUP_ESCROW => 'Escrow Settings',
         self::GROUP_VERIFICATION => 'Verification & Trust',
         self::GROUP_BOOST => 'Boost & Monetization',
+        self::GROUP_REVIEW => 'Reviews & Ratings',
     ];
 
     // Encryption for sensitive values
@@ -74,6 +77,7 @@ class SystemSetting extends Model
         parent::boot();
 
         static::saved(function ($setting) {
+            unset(self::$memo[$setting->key]);
             // Clear the specific setting cache
             Cache::forget('setting.' . $setting->key);
             // Also clear the all-settings cache if it exists
@@ -81,6 +85,7 @@ class SystemSetting extends Model
         });
 
         static::deleted(function ($setting) {
+            unset(self::$memo[$setting->key]);
             // Clear the specific setting cache
             Cache::forget('setting.' . $setting->key);
             // Also clear the all-settings cache if it exists
@@ -99,11 +104,27 @@ class SystemSetting extends Model
     /**
      * Get a setting by key
      */
+    /**
+     * Settings already read during this request. The file cache costs a disk read per call,
+     * and listing pages check settings once per record, so read each one at most once.
+     */
+    protected static array $memo = [];
+
+    /** Forget settings remembered in memory (tests, long-running workers). */
+    public static function flushMemo(): void
+    {
+        self::$memo = [];
+    }
+
     public static function get(string $key, $default = null)
     {
-        $setting = Cache::remember("setting.{$key}", 3600, function () use ($key) {
-            return self::where('key', $key)->first();
-        });
+        // Kept for 30 seconds at most, so long-running workers still see changes made in admin.
+        if (!isset(self::$memo[$key]) || self::$memo[$key][1] < time() - 30) {
+            self::$memo[$key] = [Cache::remember("setting.{$key}", 3600, function () use ($key) {
+                return self::where('key', $key)->first();
+            }), time()];
+        }
+        $setting = self::$memo[$key][0];
 
         if (!$setting) {
             return $default;
@@ -145,6 +166,7 @@ class SystemSetting extends Model
         $setting->type = $type;
         $setting->save();
 
+        unset(self::$memo[$key]);
         Cache::forget("setting.{$key}");
         Cache::forget('system_settings');
 
@@ -427,6 +449,12 @@ class SystemSetting extends Model
      */
     public static function isCompulsoryTaskCreationEnabled(): bool
     {
+        // Canonical key for task gate control
+        if (self::keyExists('mandatory_task_creation_enabled')) {
+            return self::getBool('mandatory_task_creation_enabled', true);
+        }
+
+        // Backward compatibility for legacy key
         return self::getBool('compulsory_task_creation_before_earning', false);
     }
 
@@ -443,7 +471,7 @@ class SystemSetting extends Model
      */
     public static function getReferralBonusAmount(): float
     {
-        return (float) self::getNumber('referral_bonus_amount', 500);
+        return (float) self::getNumber('referral_bonus_amount', 300);
     }
 
     // ==========================================
@@ -528,6 +556,106 @@ class SystemSetting extends Model
     public static function getEscrowAutoAcceptDays(): int
     {
         return (int) self::getNumber('escrow_auto_accept_days', 3);
+    }
+
+    /**
+     * Check if escrow is enabled
+     */
+    public static function isEscrowEnabled(): bool
+    {
+        return self::getBool('escrow_enabled', true);
+    }
+
+    /**
+     * Check if escrow requires admin approval
+     */
+    public static function isEscrowApprovalRequired(): bool
+    {
+        return self::getBool('escrow_require_approval', false);
+    }
+
+    // ==========================================
+    // Review & Rating Settings Methods
+    // ==========================================
+
+    /**
+     * Check if review is enabled for services
+     */
+    public static function isReviewEnabledForServices(): bool
+    {
+        return self::getBool('review_services_enabled', true);
+    }
+
+    /**
+     * Check if review is enabled for growth
+     */
+    public static function isReviewEnabledForGrowth(): bool
+    {
+        return self::getBool('review_growth_enabled', true);
+    }
+
+    /**
+     * Check if review is enabled for digital products
+     */
+    public static function isReviewEnabledForDigital(): bool
+    {
+        return self::getBool('review_digital_enabled', true);
+    }
+
+    /**
+     * Get minimum rating value
+     */
+    public static function getReviewMinRating(): int
+    {
+        return (int) self::getNumber('review_min_rating', 1);
+    }
+
+    /**
+     * Get maximum rating value
+     */
+    public static function getReviewMaxRating(): int
+    {
+        return (int) self::getNumber('review_max_rating', 5);
+    }
+
+    /**
+     * Check if review requires purchase
+     */
+    public static function isReviewRequirePurchase(): bool
+    {
+        return self::getBool('review_require_purchase', true);
+    }
+
+    /**
+     * Check if anonymous reviews are allowed
+     */
+    public static function isReviewAnonymousAllowed(): bool
+    {
+        return self::getBool('review_allow_anonymous', false);
+    }
+
+    /**
+     * Check if review moderation is enabled
+     */
+    public static function isReviewModerationEnabled(): bool
+    {
+        return self::getBool('review_moderation_enabled', false);
+    }
+
+    /**
+     * Check if reviews auto-publish
+     */
+    public static function isReviewAutoPublish(): bool
+    {
+        return self::getBool('review_auto_publish', true);
+    }
+
+    /**
+     * Get review edit window in hours
+     */
+    public static function getReviewEditWindowHours(): int
+    {
+        return (int) self::getNumber('review_edit_window_hours', 24);
     }
 
     // ==========================================
@@ -628,7 +756,7 @@ class SystemSetting extends Model
     public static function isMaintenanceModeEnabled(): bool
     {
         return Cache::remember('maintenance_mode', 60, function () {
-            return \DB::table('maintenance_mode')->first()->is_enabled ?? false;
+            return DB::table('maintenance_mode')->first()->is_enabled ?? false;
         });
     }
 
@@ -637,7 +765,7 @@ class SystemSetting extends Model
      */
     public static function enableMaintenanceMode(string $message = '', int $adminId = null): void
     {
-        \DB::table('maintenance_mode')->updateOrInsert(
+        DB::table('maintenance_mode')->updateOrInsert(
             ['id' => 1],
             [
                 'is_enabled' => true,
@@ -654,7 +782,7 @@ class SystemSetting extends Model
      */
     public static function disableMaintenanceMode(): void
     {
-        \DB::table('maintenance_mode')->where('id', 1)->update([
+        DB::table('maintenance_mode')->where('id', 1)->update([
             'is_enabled' => false,
             'enabled_at' => null,
             'enabled_by' => null,
@@ -687,6 +815,8 @@ class SystemSetting extends Model
             'site_name' => ['value' => 'SwiftKudi', 'group' => self::GROUP_GENERAL, 'type' => 'text'],
             'site_url' => ['value' => url('/'), 'group' => self::GROUP_GENERAL, 'type' => 'text'],
             'site_logo' => ['value' => '', 'group' => self::GROUP_GENERAL, 'type' => 'text'],
+            'google_analytics_measurement_id' => ['value' => '', 'group' => self::GROUP_GENERAL, 'type' => 'text'],
+            'google_site_verification' => ['value' => '', 'group' => self::GROUP_GENERAL, 'type' => 'text'],
             
             // Task Approval Expiry
             'task_approval_expiry_enabled' => ['value' => false, 'group' => self::GROUP_GENERAL, 'type' => 'boolean'],
@@ -773,12 +903,247 @@ class SystemSetting extends Model
             'stripe_sandbox' => ['value' => true, 'group' => self::GROUP_PAYMENT, 'type' => 'boolean'],
             'stripe_enabled' => ['value' => false, 'group' => self::GROUP_PAYMENT, 'type' => 'boolean'],
 
+            // Payment Gateway - Development Settings
+            'payment_mock_enabled' => ['value' => false, 'group' => self::GROUP_PAYMENT, 'type' => 'boolean'],
+            'payment_callback_url' => ['value' => '', 'group' => self::GROUP_PAYMENT, 'type' => 'text'],
+            'payment_sandbox_auto' => ['value' => true, 'group' => self::GROUP_PAYMENT, 'type' => 'boolean'],
+
             // Notifications
+            'notifications_enabled' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_in_app_enabled' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_email_enabled' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_push_enabled' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_admin_activity' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Event-specific notifications
+            'notify_task_approved' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_approved_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_approved_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_approved_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_task_rejected' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_rejected_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_rejected_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_rejected_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_task_created' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_created_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_created_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_created_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_task_bundle_available' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_bundle_available_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_bundle_available_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_bundle_available_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_withdrawal_status' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_withdrawal_status_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_withdrawal_status_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_withdrawal_status_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_referral_bonus' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_referral_bonus_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_referral_bonus_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_referral_bonus_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_earnings_unlocked' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_earnings_unlocked_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_earnings_unlocked_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_earnings_unlocked_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_account_type_reminder' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_account_type_reminder_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_account_type_reminder_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_account_type_reminder_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_activation_reminder' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_activation_reminder_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_activation_reminder_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_activation_reminder_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_onboarding_complete' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_onboarding_complete_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_onboarding_complete_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_onboarding_complete_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_product_purchased' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_purchased_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_purchased_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_purchased_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_product_downloaded' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_downloaded_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_downloaded_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_downloaded_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_purchased' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_purchased_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_purchased_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_purchased_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_growth_listing_approved' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_approved_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_approved_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_approved_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Feature Expiry Notifications
+            'notify_feature_expiring_soon' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_feature_expiring_soon_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_feature_expiring_soon_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_feature_expiring_soon_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_feature_expired' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_feature_expired_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_feature_expired_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_feature_expired_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Onboarding Reminder (add base setting that was missing)
+            'notify_onboarding_reminder' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_onboarding_reminder_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_onboarding_reminder_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_onboarding_reminder_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Escrow Notifications (add push variants and missing escrow_cancelled)
+            'notify_escrow_held_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_released_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_refunded_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_disputed_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_cancelled' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_cancelled_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_cancelled_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_cancelled_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Review Notifications (add push variants and missing review_reply_received)
+            'notify_review_submitted_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_approved_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_rejected_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_reply_received' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_reply_received_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_reply_received_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_reply_received_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Additional Event Notifications (full per-event + per-channel)
+            'notify_product_created' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_created_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_created_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_created_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_product_approved' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_approved_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_approved_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_approved_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_product_rejected' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_rejected_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_rejected_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_rejected_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_product_confirmed_seller' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_confirmed_seller_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_confirmed_seller_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_confirmed_seller_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_product_confirmed_buyer' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_confirmed_buyer_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_confirmed_buyer_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_confirmed_buyer_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_created' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_created_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_created_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_created_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_approved' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_approved_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_approved_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_approved_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_rejected' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_rejected_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_rejected_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_rejected_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_order_seller' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_order_seller_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_order_seller_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_order_seller_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_order_buyer' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_order_buyer_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_order_buyer_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_order_buyer_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_message_received' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_message_received_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_message_received_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_message_received_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_revision_requested' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_revision_requested_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_revision_requested_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_revision_requested_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_delivered' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_delivered_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_delivered_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_delivered_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_confirmed_seller' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_confirmed_seller_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_confirmed_seller_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_confirmed_seller_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_service_confirmed_buyer' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_confirmed_buyer_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_confirmed_buyer_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_confirmed_buyer_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_growth_listing_created' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_created_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_created_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_created_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_growth_listing_rejected' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_rejected_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_rejected_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_listing_rejected_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_growth_message_received' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_message_received_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_message_received_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_message_received_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_chat_message_received' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_chat_message_received_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_chat_message_received_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_chat_message_received_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            'notify_admin_push' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_admin_push_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_admin_push_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_admin_push_push' => ['value' => false, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Legacy notification settings (keep for backward compatibility)
             'notify_task_approval' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
             'notify_task_rejection' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
             'notify_task_bundle' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
             'notify_referral_bonus' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
             'notify_withdrawal' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_task_created' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_service_orders' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_growth_orders' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_product_orders' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_chat_messages' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_admin_all_activity' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_large_withdrawal' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notif_task_created_subject' => ['value' => 'Your Task Has Been Created Successfully!', 'group' => self::GROUP_NOTIFICATION, 'type' => 'text'],
+            'notif_task_created_from_name' => ['value' => 'SwiftKudi', 'group' => self::GROUP_NOTIFICATION, 'type' => 'text'],
+            'notif_task_created_body' => ['value' => "Hello {{user_name}},\n\nYour task \"{{task_title}}\" has been created successfully and is now being processed.", 'group' => self::GROUP_NOTIFICATION, 'type' => 'text'],
+            'notif_task_bundle_subject' => ['value' => 'New Task Available - Earn Now!', 'group' => self::GROUP_NOTIFICATION, 'type' => 'text'],
+            'notif_task_bundle_from_name' => ['value' => 'SwiftKudi', 'group' => self::GROUP_NOTIFICATION, 'type' => 'text'],
+            'notif_task_bundle_body' => ['value' => "Hello {{user_name}},\n\nA new task bundle is now available: \"{{task_title}}\".\n\nLog in now to complete it and earn your reward.\n\nView task: {{task_url}}", 'group' => self::GROUP_NOTIFICATION, 'type' => 'text'],
+            'admin_fraud_alerts' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'large_withdrawal_threshold' => ['value' => 50000, 'group' => self::GROUP_NOTIFICATION, 'type' => 'number'],
 
             // Email Templates
             'email_welcome_enabled' => ['value' => true, 'group' => self::GROUP_EMAIL_TEMPLATES, 'type' => 'boolean'],
@@ -818,11 +1183,51 @@ class SystemSetting extends Model
             'module_referral_enabled' => ['value' => true, 'group' => self::GROUP_MODULES, 'type' => 'boolean'],
 
             // Escrow Settings
+            'escrow_platform_fee_percent' => ['value' => 10, 'group' => self::GROUP_ESCROW, 'type' => 'number'],
             'escrow_auto_release_days' => ['value' => 7, 'group' => self::GROUP_ESCROW, 'type' => 'number'],
             'escrow_max_revision_cycles' => ['value' => 3, 'group' => self::GROUP_ESCROW, 'type' => 'number'],
             'escrow_dispute_window_days' => ['value' => 14, 'group' => self::GROUP_ESCROW, 'type' => 'number'],
             'escrow_partial_refund_allowed' => ['value' => true, 'group' => self::GROUP_ESCROW, 'type' => 'boolean'],
             'escrow_auto_accept_days' => ['value' => 3, 'group' => self::GROUP_ESCROW, 'type' => 'number'],
+            'escrow_enabled' => ['value' => true, 'group' => self::GROUP_ESCROW, 'type' => 'boolean'],
+            'escrow_require_approval' => ['value' => false, 'group' => self::GROUP_ESCROW, 'type' => 'boolean'],
+
+            // Escrow Notification Settings
+            'notify_escrow_held' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_held_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_held_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_released' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_released_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_released_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_refunded' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_refunded_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_refunded_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_disputed' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_disputed_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_escrow_disputed_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+
+            // Review & Rating Settings
+            'review_services_enabled' => ['value' => true, 'group' => 'review', 'type' => 'boolean'],
+            'review_growth_enabled' => ['value' => true, 'group' => 'review', 'type' => 'boolean'],
+            'review_digital_enabled' => ['value' => true, 'group' => 'review', 'type' => 'boolean'],
+            'review_min_rating' => ['value' => 1, 'group' => 'review', 'type' => 'number'],
+            'review_max_rating' => ['value' => 5, 'group' => 'review', 'type' => 'number'],
+            'review_require_purchase' => ['value' => true, 'group' => 'review', 'type' => 'boolean'],
+            'review_allow_anonymous' => ['value' => false, 'group' => 'review', 'type' => 'boolean'],
+            'review_moderation_enabled' => ['value' => false, 'group' => 'review', 'type' => 'boolean'],
+            'review_auto_publish' => ['value' => true, 'group' => 'review', 'type' => 'boolean'],
+            'review_edit_window_hours' => ['value' => 24, 'group' => 'review', 'type' => 'number'],
+
+            // Review Notification Settings
+            'notify_review_submitted' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_submitted_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_submitted_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_approved' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_approved_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_approved_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_rejected' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_rejected_in_app' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
+            'notify_review_rejected_email' => ['value' => true, 'group' => self::GROUP_NOTIFICATION, 'type' => 'boolean'],
 
             // Verification Settings
             'verification_enabled' => ['value' => true, 'group' => self::GROUP_VERIFICATION, 'type' => 'boolean'],

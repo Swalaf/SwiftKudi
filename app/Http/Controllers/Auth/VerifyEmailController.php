@@ -25,6 +25,11 @@ class VerifyEmailController extends Controller
             event(new Verified($request->user()));
         }
 
+        if ($return = \App\Support\SignupIntent::returnUrl($request->user())) {
+            session()->forget('url.intended');
+            return redirect($return)->with('success', 'Email confirmed. You can send your message now.');
+        }
+
         return redirect()->intended(RouteServiceProvider::HOME.'?verified=1');
     }
 }

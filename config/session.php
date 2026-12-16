@@ -33,6 +33,19 @@ return [
 
     'lifetime' => env('SESSION_LIFETIME', 120),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Inactivity Auto Logout Timeout
+    |--------------------------------------------------------------------------
+    |
+    | This controls how many minutes of inactivity are allowed before an
+    | authenticated user is automatically logged out by middleware.
+    | If not set, the application falls back to SESSION_LIFETIME.
+    |
+    */
+
+    'inactivity_timeout' => env('INACTIVITY_TIMEOUT', env('SESSION_LIFETIME', 120)),
+
     'expire_on_close' => false,
 
     /*
@@ -155,7 +168,7 @@ return [
     |
     */
 
-    'domain' => env('SESSION_DOMAIN', null),
+    'domain' => env('SESSION_DOMAIN', env('APP_DOMAIN', parse_url(env('APP_URL', 'http://localhost'), PHP_URL_HOST))),
 
     /*
     |--------------------------------------------------------------------------
@@ -168,7 +181,7 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE', true),
+    'secure' => env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production'),
 
     /*
     |--------------------------------------------------------------------------

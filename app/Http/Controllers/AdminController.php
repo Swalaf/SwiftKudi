@@ -14,19 +14,25 @@ use App\Models\ActivationLog;
 use App\Models\Currency;
 use App\Models\TaskCategory;
 use App\Models\Badge;
+use App\Models\Job;
+use App\Services\RevenueAnalyticsService;
 use App\Services\SwiftKudiService;
+use App\Services\NotificationManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class AdminController extends Controller
 {
     protected $earnDeskService;
+    protected $notificationManager;
 
-    public function __construct(SwiftKudiService $earnDeskService)
+    public function __construct(SwiftKudiService $earnDeskService, NotificationManager $notificationManager)
     {
         $this->earnDeskService = $earnDeskService;
-        
+        $this->notificationManager = $notificationManager;
+
         $this->middleware(function ($request, $next) {
             // Only allow admin users
             if (!Auth::check() || !Auth::user()->is_admin) {
@@ -66,7 +72,16 @@ class AdminController extends Controller
      */
     public function users(Request $request)
     {
+        $request->validate(['search'=>'nullable|string|max:120','status'=>'nullable|in:activated,pending','activity'=>'nullable|in:online,active,dormant,unknown,incomplete,suspended']);
         $query = User::with('wallet');
+        switch($request->query('activity')) {
+            case 'online': $query->where('last_activity_at','>=',now()->subMinutes(15)); break;
+            case 'active': $query->where('last_activity_at','>=',now()->subDays(30)); break;
+            case 'dormant': $query->whereNotNull('last_activity_at')->where('last_activity_at','<',now()->subDays(30)); break;
+            case 'unknown': $query->whereNull('last_activity_at'); break;
+            case 'incomplete': $query->where('onboarding_completed',false); break;
+            case 'suspended': $query->where('is_suspended',true); break;
+        }
 
         if ($request->has('search')) {
             $search = $request->search;
@@ -82,15 +97,12 @@ class AdminController extends Controller
                     $q->where('is_activated', true);
                 });
             } elseif ($request->status === 'pending') {
-                $query->whereDoesntHave('wallet')
-                    ->orWhereHas('wallet', function ($q) {
-                        $q->where('is_activated', false);
-                    });
+                $query->where(function ($pending) { $pending->whereDoesntHave('wallet')->orWhereHas('wallet', fn($wallet) => $wallet->where('is_activated', false)); });
             }
         }
 
         $users = $query->orderBy('created_at', 'desc')
-            ->paginate(20);
+            ->paginate(20)->withQueryString();
 
         return view('admin.users', compact('users'));
     }
@@ -121,9 +133,24 @@ class AdminController extends Controller
      */
     public function suspendUser(Request $request, User $user)
     {
-        // Implementation would suspend user access
+        if ($user->id === Auth::id()) {
+            return redirect()->back()
+                ->with('error', 'You cannot suspend your own account.');
+        }
+
+        $reason = $request->input('reason');
+
+        if ($user->isSuspended()) {
+            $user->unsuspend();
+
+            return redirect()->back()
+                ->with('success', $user->name . ' has been unsuspended successfully.');
+        }
+
+        $user->suspend($reason);
+
         return redirect()->back()
-            ->with('success', 'User suspended successfully.');
+            ->with('success', $user->name . ' has been suspended successfully.');
     }
 
     /**
@@ -175,7 +202,10 @@ class AdminController extends Controller
      */
     public function tasks(Request $request)
     {
-        $query = Task::with('user', 'category');
+        $query = Task::with('user', 'category')
+            ->withCount(['completions as task_completions_count' => function ($completionQuery) {
+                $completionQuery->where('status', TaskCompletion::STATUS_APPROVED);
+            }]);
 
         if ($request->has('status')) {
             if ($request->status === 'active') {
@@ -246,6 +276,56 @@ class AdminController extends Controller
     }
 
     /**
+     * Jobs management
+     */
+    public function jobs(Request $request)
+    {
+        $query = Job::with('user', 'category');
+
+        if ($request->has('status')) {
+            if ($request->status === 'active') {
+                $query->active();
+            } elseif ($request->status === 'expired') {
+                $query->expired();
+            }
+        }
+
+        if ($request->has('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                  ->orWhere('description', 'like', "%{$search}%");
+            });
+        }
+
+        $jobs = $query->orderBy('created_at', 'desc')
+            ->paginate(20);
+
+        return view('admin.jobs', compact('jobs'));
+    }
+
+    /**
+     * View job details
+     */
+    public function jobDetails(Job $job)
+    {
+        $applications = $job->applications()->with('user')->get();
+
+        return view('admin.job-details', compact('job', 'applications'));
+    }
+
+    /**
+     * Delete job
+     */
+    public function deleteJob(Job $job)
+    {
+        $job->delete();
+
+        return redirect()->route('admin.jobs')
+            ->with('success', 'Job deleted successfully.');
+    }
+
+    /**
      * Withdrawals management
      */
     public function withdrawals(Request $request)
@@ -270,14 +350,48 @@ class AdminController extends Controller
     public function processWithdrawal(Request $request, Withdrawal $withdrawal)
     {
         $action = $request->get('action');
+        $recipient = $withdrawal->user;
 
         if ($action === 'approve') {
             $withdrawal->markAsCompleted($request->get('notes'));
+
+            if ($recipient) {
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_WITHDRAWAL_STATUS,
+                    $recipient,
+                    [
+                        'withdrawal_id' => $withdrawal->id,
+                        'amount' => '₦' . number_format((float) $withdrawal->amount, 2),
+                        'net_amount' => '₦' . number_format((float) $withdrawal->net_amount, 2),
+                        'method' => strtoupper((string) $withdrawal->method),
+                        'status' => 'approved',
+                        'action_url' => route('wallet.index'),
+                    ]
+                );
+            }
+
             return redirect()->back()
                 ->with('success', 'Withdrawal approved.');
         } elseif ($action === 'reject') {
             $request->validate(['notes' => 'required|string']);
             $withdrawal->markAsRejected($request->notes);
+
+            if ($recipient) {
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_WITHDRAWAL_STATUS,
+                    $recipient,
+                    [
+                        'withdrawal_id' => $withdrawal->id,
+                        'amount' => '₦' . number_format((float) $withdrawal->amount, 2),
+                        'net_amount' => '₦' . number_format((float) $withdrawal->net_amount, 2),
+                        'method' => strtoupper((string) $withdrawal->method),
+                        'status' => 'rejected',
+                        'reason' => (string) $request->notes,
+                        'action_url' => route('wallet.index'),
+                    ]
+                );
+            }
+
             return redirect()->back()
                 ->with('success', 'Withdrawal rejected and refunded.');
         }
@@ -425,7 +539,7 @@ class AdminController extends Controller
         }
 
         // Get referral bonus from settings
-        $bonusAmount = \App\Models\SystemSetting::get('referral_bonus_amount', 500);
+        $bonusAmount = \App\Models\SystemSetting::getReferralBonusAmount();
         
         // Credit the referrer's wallet
         $referrer = $referral->user;
@@ -503,7 +617,16 @@ class AdminController extends Controller
         $activation->update(['status' => 'pending']);
 
         // Notify user to try again
-        $activation->user->notify(new \App\Notifications\ActivationReminder($activation));
+        if ($activation->user) {
+            $this->notificationManager->notify(
+                NotificationManager::EVENT_ACTIVATION_RETRY,
+                $activation->user,
+                [
+                    'activation_id' => $activation->id,
+                    'action_url' => route('wallet.activate'),
+                ]
+            );
+        }
 
         return redirect()->back()
             ->with('success', 'Activation marked for reprocessing.');
@@ -516,15 +639,8 @@ class AdminController extends Controller
     {
         $stats = $this->earnDeskService->getPlatformStats();
 
-        // Revenue calculations
-        $totalCommission = Transaction::where('type', 'task_payment')
-            ->where('status', 'completed')
-            ->sum('amount');
-        
-        $totalFees = Withdrawal::where('status', 'completed')
-            ->sum('fee');
-
-        $platformRevenue = $totalCommission + $totalFees;
+        $revenueSummary = app(RevenueAnalyticsService::class)->getDashboardSummary();
+        $platformRevenue = $revenueSummary['lifetime']['revenue'] ?? 0;
 
         // User growth (last 30 days)
         $newUsers = User::where('created_at', '>=', now()->subDays(30))->count();
@@ -595,10 +711,16 @@ class AdminController extends Controller
      */
     public function runCronJobs()
     {
-        $expiredTasks = $this->earnDeskService->processExpiredTasks();
+        $result = $this->earnDeskService->processExpiredTaskCompletions();
+
+        if (!($result['success'] ?? false)) {
+            return redirect()->back()->with('error', $result['message'] ?? 'Failed to process cron jobs.');
+        }
+
+        $processed = (int) ($result['processed'] ?? 0);
 
         return redirect()->back()
-            ->with('success', "Processed {$expiredTasks} expired tasks.");
+            ->with('success', "Processed {$processed} expired task completions.");
     }
 
     /**
@@ -612,7 +734,7 @@ class AdminController extends Controller
             'notif_title' => 'required|string|max:255',
             'notif_message' => 'required|string',
             'send_via' => 'required|array|min:1',
-            'send_via.*' => 'in:email,database',
+            'send_via.*' => 'in:email,database,push',
         ]);
 
         $title = $request->notif_title;
@@ -656,21 +778,19 @@ class AdminController extends Controller
         foreach ($users as $user) {
             try {
                 // Send via selected channels
-                if (in_array('email', $sendVia) && $user->email) {
-                    $user->notify(new \App\Notifications\CustomNotification($title, $message, 'push'));
-                } elseif (in_array('database', $sendVia)) {
-                    \App\Models\Notification::create([
-                        'user_id' => $user->id,
-                        'type' => 'admin_push',
-                        'title' => $title,
-                        'message' => $message,
-                        'data' => json_encode(['source' => 'admin_push']),
-                        'is_read' => false,
-                    ]);
-                }
+                $sendEmail = in_array('email', $sendVia, true) && !empty($user->email);
+                $sendDatabase = in_array('database', $sendVia, true);
+
+                // Send via selected channels
+                $this->notificationManager->notifyAdminBulk(
+                    collect([$user]),
+                    $title,
+                    $message,
+                    $sendVia
+                );
                 $sent++;
             } catch (\Exception $e) {
-                \Log::error('Failed to send notification to user ' . $user->id, ['error' => $e->getMessage()]);
+                Log::error('Failed to send notification to user ' . $user->id, ['error' => $e->getMessage()]);
                 $failed++;
             }
         }
@@ -737,14 +857,18 @@ class AdminController extends Controller
         // Notify the seller
         if ($service->seller) {
             try {
-                $service->seller->notify(new \App\Notifications\CustomNotification(
-                    'Service Approved',
-                    "Your service '{$service->title}' has been approved and is now live!",
-                    'service_approval'
-                ));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_SERVICE_APPROVED,
+                    $service->seller,
+                    [
+                        'service_id' => $service->id,
+                        'service_title' => $service->title,
+                        'action_url' => route('professional-services.my-services'),
+                    ]
+                );
             } catch (\Exception $e) {
                 // Log notification error but don't fail
-                \Log::error('Failed to send service approval notification: ' . $e->getMessage());
+                Log::error('Failed to send service approval notification: ' . $e->getMessage());
             }
         }
 
@@ -774,14 +898,19 @@ class AdminController extends Controller
         // Notify the seller
         if ($service->seller) {
             try {
-                $service->seller->notify(new \App\Notifications\CustomNotification(
-                    'Service Rejected',
-                    "Your service '{$service->title}' was not approved. Reason: {$request->rejection_reason}",
-                    'service_rejection'
-                ));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_SERVICE_REJECTED,
+                    $service->seller,
+                    [
+                        'service_id' => $service->id,
+                        'service_title' => $service->title,
+                        'reason' => $request->rejection_reason,
+                        'action_url' => route('professional-services.my-services'),
+                    ]
+                );
             } catch (\Exception $e) {
                 // Log notification error but don't fail
-                \Log::error('Failed to send service rejection notification: ' . $e->getMessage());
+                Log::error('Failed to send service rejection notification: ' . $e->getMessage());
             }
         }
 
@@ -847,14 +976,18 @@ class AdminController extends Controller
         // Notify the seller
         if ($listing->seller) {
             try {
-                $listing->seller->notify(new \App\Notifications\CustomNotification(
-                    'Listing Approved',
-                    "Your growth listing '{$listing->title}' has been approved and is now live!",
-                    'listing_approval'
-                ));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_GROWTH_LISTING_APPROVED,
+                    $listing->seller,
+                    [
+                        'listing_id' => $listing->id,
+                        'listing_title' => $listing->title,
+                        'action_url' => route('growth.my-listings'),
+                    ]
+                );
             } catch (\Exception $e) {
                 // Log notification error but don't fail
-                \Log::error('Failed to send listing approval notification: ' . $e->getMessage());
+                Log::error('Failed to send listing approval notification: ' . $e->getMessage());
             }
         }
 
@@ -884,14 +1017,19 @@ class AdminController extends Controller
         // Notify the seller
         if ($listing->seller) {
             try {
-                $listing->seller->notify(new \App\Notifications\CustomNotification(
-                    'Listing Rejected',
-                    "Your growth listing '{$listing->title}' was not approved. Reason: {$request->rejection_reason}",
-                    'listing_rejection'
-                ));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_GROWTH_LISTING_REJECTED,
+                    $listing->seller,
+                    [
+                        'listing_id' => $listing->id,
+                        'listing_title' => $listing->title,
+                        'reason' => $request->rejection_reason,
+                        'action_url' => route('growth.my-listings'),
+                    ]
+                );
             } catch (\Exception $e) {
                 // Log notification error but don't fail
-                \Log::error('Failed to send listing rejection notification: ' . $e->getMessage());
+                Log::error('Failed to send listing rejection notification: ' . $e->getMessage());
             }
         }
 
@@ -964,14 +1102,18 @@ class AdminController extends Controller
         // Notify the seller
         if ($product->user) {
             try {
-                $product->user->notify(new \App\Notifications\CustomNotification(
-                    'Product Approved',
-                    "Your digital product '{$product->title}' has been approved and is now live!",
-                    'product_approval'
-                ));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_PRODUCT_APPROVED,
+                    $product->user,
+                    [
+                        'product_id' => $product->id,
+                        'product_title' => $product->title,
+                        'action_url' => route('digital-products.my-products'),
+                    ]
+                );
             } catch (\Exception $e) {
                 // Log notification error but don't fail
-                \Log::error('Failed to send product approval notification: ' . $e->getMessage());
+                Log::error('Failed to send product approval notification: ' . $e->getMessage());
             }
         }
 
@@ -1000,18 +1142,541 @@ class AdminController extends Controller
         // Notify the seller
         if ($product->user) {
             try {
-                $product->user->notify(new \App\Notifications\CustomNotification(
-                    'Product Rejected',
-                    "Your digital product '{$product->title}' was not approved. Reason: {$request->rejection_reason}",
-                    'product_rejection'
-                ));
+                $this->notificationManager->notify(
+                    NotificationManager::EVENT_PRODUCT_REJECTED,
+                    $product->user,
+                    [
+                        'product_id' => $product->id,
+                        'product_title' => $product->title,
+                        'reason' => $request->rejection_reason,
+                        'action_url' => route('digital-products.my-products'),
+                    ]
+                );
             } catch (\Exception $e) {
                 // Log notification error but don't fail
-                \Log::error('Failed to send product rejection notification: ' . $e->getMessage());
+                Log::error('Failed to send product rejection notification: ' . $e->getMessage());
             }
         }
 
         return redirect()->route('admin.digital-products')
             ->with('success', 'Product rejected.');
+    }
+
+    /**
+     * Delete user
+     */
+    public function deleteUser(User $user)
+    {
+        if ($user->id === Auth::id()) {
+            return redirect()->back()
+                ->with('error', 'You cannot delete your own account.');
+        }
+
+        try {
+            $name = $user->name;
+            $user->delete();
+
+            return redirect()->route('admin.users')
+                ->with('success', "User {$name} deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete user', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this user right now.');
+        }
+    }
+
+    public function clearUserWallet(User $user)
+    {
+        try {
+            $wallet = Wallet::firstOrCreate(
+                ['user_id' => $user->id],
+                [
+                    'withdrawable_balance' => 0,
+                    'promo_credit_balance' => 0,
+                    'pending_balance' => 0,
+                    'escrow_balance' => 0,
+                    'total_earned' => 0,
+                    'total_spent' => 0,
+                    'currency' => Wallet::CURRENCY_NGN,
+                ]
+            );
+
+            $cleared = (float) $wallet->withdrawable_balance
+                + (float) $wallet->promo_credit_balance
+                + (float) $wallet->pending_balance
+                + (float) $wallet->escrow_balance;
+
+            $wallet->withdrawable_balance = 0;
+            $wallet->promo_credit_balance = 0;
+            $wallet->pending_balance = 0;
+            $wallet->escrow_balance = 0;
+            $wallet->save();
+
+            return redirect()->back()->with(
+                'success',
+                'Wallet cleared for ' . $user->name . '. Amount removed: ₦' . number_format($cleared, 2)
+            );
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to clear user wallet', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()->with('error', 'Unable to clear this wallet right now.');
+        }
+    }
+
+    /**
+     * Remove account type for user (so they can go through onboarding again)
+     */
+    public function removeAccountType(User $user)
+    {
+        if ($user->id === Auth::id()) {
+            return redirect()->back()
+                ->with('error', 'You cannot remove your own account type.');
+        }
+
+        try {
+            $user->update([
+                'account_type' => null,
+                'onboarding_completed' => false,
+                'onboarding_completed_at' => null,
+            ]);
+
+            return redirect()->back()->with(
+                'success',
+                'Account type removed for ' . $user->name . '. They will need to go through onboarding again to select their account type.'
+            );
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to remove account type', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()->with('error', 'Unable to remove account type right now.');
+        }
+    }
+
+    /**
+     * Mass remove account type for multiple users
+     */
+    public function massRemoveAccountType(Request $request)
+    {
+        $request->validate([
+            'ids' => 'required|array',
+            'ids.*' => 'exists:users,id',
+        ]);
+
+        $userIds = $request->input('ids');
+        $currentUserId = Auth::id();
+
+        // Filter out the current admin user
+        $userIds = array_filter($userIds, function ($id) use ($currentUserId) {
+            return $id != $currentUserId;
+        });
+
+        if (empty($userIds)) {
+            return redirect()->back()->with('error', 'No valid users selected.');
+        }
+
+        try {
+            $count = User::whereIn('id', $userIds)
+                ->whereNotNull('account_type')
+                ->update([
+                    'account_type' => null,
+                    'onboarding_completed' => false,
+                    'onboarding_completed_at' => null,
+                ]);
+
+            return redirect()->back()->with(
+                'success',
+                "Account type removed for {$count} user(s). They will need to go through onboarding again to select their account type."
+            );
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to mass remove account type', [
+                'user_ids' => $userIds,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()->with('error', 'Unable to remove account types right now.');
+        }
+    }
+
+    /**
+     * Delete task
+     */
+    public function deleteTask(Task $task)
+    {
+        try {
+            $title = $task->title;
+
+            if ((float) $task->escrow_amount > 0 && $task->user && $task->user->wallet) {
+                $task->user->wallet->refundFromEscrow((float) $task->escrow_amount);
+            }
+
+            $task->delete();
+
+            return redirect()->route('admin.tasks')
+                ->with('success', 'Task deleted successfully: ' . $title);
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete task', [
+                'task_id' => $task->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this task right now.');
+        }
+    }
+
+    /**
+     * Delete professional service
+     */
+    public function deleteProfessionalService(\App\Models\ProfessionalService $service)
+    {
+        try {
+            $serviceTitle = $service->title;
+            $service->delete();
+
+            return redirect()->route('admin.professional-services')
+                ->with('success', 'Service deleted successfully: ' . $serviceTitle);
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete professional service', [
+                'service_id' => $service->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this service right now.');
+        }
+    }
+
+    /**
+     * Delete growth listing
+     */
+    public function deleteGrowthListing(\App\Models\GrowthListing $listing)
+    {
+        try {
+            $listingTitle = $listing->title;
+            $listing->delete();
+
+            return redirect()->route('admin.growth-listings')
+                ->with('success', 'Growth listing deleted successfully: ' . $listingTitle);
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete growth listing', [
+                'listing_id' => $listing->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this listing right now.');
+        }
+    }
+
+    /**
+     * Delete digital product
+     */
+    public function deleteDigitalProduct(\App\Models\DigitalProduct $product)
+    {
+        try {
+            $productTitle = $product->title;
+            $product->delete();
+
+            return redirect()->route('admin.digital-products')
+                ->with('success', 'Digital product deleted successfully: ' . $productTitle);
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete digital product', [
+                'product_id' => $product->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this product right now.');
+        }
+    }
+
+    public function deleteCompletion(\App\Models\TaskCompletion $completion)
+    {
+        try {
+            $completion->delete();
+
+            return redirect()->back()
+                ->with('success', 'Task completion record deleted successfully.');
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete task completion', [
+                'completion_id' => $completion->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this completion right now.');
+        }
+    }
+
+    public function deleteFraudLog(\App\Models\FraudLog $log)
+    {
+        try {
+            $log->delete();
+
+            return redirect()->back()
+                ->with('success', 'Fraud log deleted successfully.');
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete fraud log', [
+                'log_id' => $log->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this fraud log right now.');
+        }
+    }
+
+    public function deleteReferral(\App\Models\Referral $referral)
+    {
+        try {
+            $referral->delete();
+
+            return redirect()->back()
+                ->with('success', 'Referral record deleted successfully.');
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete referral', [
+                'referral_id' => $referral->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this referral right now.');
+        }
+    }
+
+    public function deleteWithdrawal(\App\Models\Withdrawal $withdrawal)
+    {
+        try {
+            $withdrawal->delete();
+
+            return redirect()->back()
+                ->with('success', 'Withdrawal record deleted successfully.');
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete withdrawal', [
+                'withdrawal_id' => $withdrawal->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this withdrawal right now.');
+        }
+    }
+
+    public function deleteActivation(\App\Models\ActivationLog $activation)
+    {
+        try {
+            $activation->delete();
+
+            return redirect()->back()
+                ->with('success', 'Activation record deleted successfully.');
+        } catch (\Throwable $e) {
+            Log::error('Admin failed to delete activation', [
+                'activation_id' => $activation->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()->back()
+                ->with('error', 'Unable to delete this activation right now.');
+        }
+    }
+
+    // ─── Bulk Delete Methods ──────────────────────────────────────────────────
+
+    public function bulkDeleteUsers(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $ids = collect($request->ids)->reject(fn($id) => (int)$id === Auth::id())->values()->all();
+            $count = User::whereIn('id', $ids)->delete();
+            return redirect()->back()->with('success', "$count user(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete users failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkClearUserWallets(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+
+        try {
+            $users = User::whereIn('id', $request->ids)->get();
+            $count = 0;
+            $totalCleared = 0.0;
+
+            foreach ($users as $user) {
+                $wallet = Wallet::firstOrCreate(
+                    ['user_id' => $user->id],
+                    [
+                        'withdrawable_balance' => 0,
+                        'promo_credit_balance' => 0,
+                        'pending_balance' => 0,
+                        'escrow_balance' => 0,
+                        'total_earned' => 0,
+                        'total_spent' => 0,
+                        'currency' => Wallet::CURRENCY_NGN,
+                    ]
+                );
+
+                $totalCleared += (float) $wallet->withdrawable_balance
+                    + (float) $wallet->promo_credit_balance
+                    + (float) $wallet->pending_balance
+                    + (float) $wallet->escrow_balance;
+
+                $wallet->withdrawable_balance = 0;
+                $wallet->promo_credit_balance = 0;
+                $wallet->pending_balance = 0;
+                $wallet->escrow_balance = 0;
+                $wallet->save();
+
+                $count++;
+            }
+
+            return redirect()->back()->with(
+                'success',
+                "Wallet cleared for {$count} user(s). Total removed: ₦" . number_format($totalCleared, 2)
+            );
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk clear wallet failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk wallet clear failed. Please try again.');
+        }
+    }
+
+    public function bulkResetUsersTotalEarned(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+
+        try {
+            $wallets = Wallet::whereIn('user_id', $request->ids)->get();
+            $count = 0;
+
+            foreach ($wallets as $wallet) {
+                $wallet->total_earned = 0;
+                $wallet->save();
+                $count++;
+            }
+
+            return redirect()->back()->with('success', "Total earned reset for {$count} user wallet(s)." );
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk reset total earned failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk total earned reset failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteTasks(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\Task::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count task(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete tasks failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteProfessionalServices(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\ProfessionalService::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count service(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete professional services failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteGrowthListings(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\GrowthListing::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count listing(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete growth listings failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteDigitalProducts(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\DigitalProduct::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count product(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete digital products failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteCompletions(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\TaskCompletion::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count completion(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete completions failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteFraudLogs(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\FraudLog::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count fraud log(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete fraud logs failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteReferrals(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\Referral::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count referral(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete referrals failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteWithdrawals(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\Withdrawal::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count withdrawal(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete withdrawals failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
+    }
+
+    public function bulkDeleteActivations(Request $request)
+    {
+        $request->validate(['ids' => 'required|array', 'ids.*' => 'integer']);
+        try {
+            $count = \App\Models\ActivationLog::whereIn('id', $request->ids)->delete();
+            return redirect()->back()->with('success', "$count activation(s) deleted successfully.");
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk delete activations failed', ['error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Bulk delete failed. Please try again.');
+        }
     }
 }

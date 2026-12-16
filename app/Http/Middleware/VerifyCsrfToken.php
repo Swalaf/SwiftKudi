@@ -12,6 +12,8 @@ class VerifyCsrfToken extends Middleware
      * @var array<int, string>
      */
     protected $except = [
-        //
+        'webhooks/platform-fees/paystack',
+        // RFC 8058 one-click unsubscribe: mail providers POST without a session. The URL carries a long secret token.
+        'email/unsubscribe/*',
     ];
 }

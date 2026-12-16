@@ -3,11 +3,17 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 
-class UserBadge extends Model
+class UserBadge extends Pivot
 {
     use HasFactory;
+
+    // Used as the pivot of User::badges() and Badge::users(), so it must be a Pivot (a plain Model
+    // made every badge award fail, including the welcome badge at the end of onboarding).
+    protected $table = 'user_badges';
+
+    public $incrementing = true;
 
     protected $fillable = [
         'user_id',

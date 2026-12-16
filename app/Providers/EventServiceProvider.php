@@ -20,6 +20,12 @@ class EventServiceProvider extends ServiceProvider
         Registered::class => [
             SendEmailVerificationNotification::class,
         ],
+        \Illuminate\Mail\Events\MessageSending::class => [
+            \App\Listeners\TrackOutgoingMail::class.'@sending',
+        ],
+        \Illuminate\Mail\Events\MessageSent::class => [
+            \App\Listeners\TrackOutgoingMail::class.'@sent',
+        ],
     ];
 
     /**

@@ -76,6 +76,24 @@ class StartJourneyController extends Controller
     {
         $user = Auth::user();
 
+        // Earners should not access task creation pages - redirect to dashboard if onboarding complete, or to appropriate onboarding step
+        if ($user->account_type === 'earner') {
+            $nextStep = app(\App\Services\AccessGateService::class)->getOnboardingRedirect($user);
+            if ($nextStep && $nextStep['route'] !== 'start-your-journey') {
+                return redirect()->route($nextStep['route'])->with('info', $nextStep['message']);
+            }
+            // If next step is start-your-journey (activation needed), continue to show the page
+            if (!$nextStep) {
+                return redirect()->route('dashboard')->with('info', 'Your account is fully activated.');
+            }
+        }
+
+        // If admin disabled mandatory task-creation gate, user is already unlocked.
+        if (!SystemSetting::isMandatoryTaskCreationEnabled()) {
+            return redirect()->route('dashboard')
+                ->with('info', 'Task-creation requirement is currently disabled. You can start earning immediately.');
+        }
+
         // Get settings
         $minimumBudget = SystemSetting::get('minimum_required_budget', 1000);
         $currency = SystemSetting::get('mandatory_budget_currency', 'NGN');
@@ -94,6 +112,199 @@ class StartJourneyController extends Controller
             ->orderBy('worker_reward_per_task', 'desc')
             ->limit(6)
             ->get();
+
+        // Earner-specific flags and tasks
+        $isEarner = $user->account_type === 'earner';
+        $onboardingSettings = app(\App\Services\OnboardingSettingsService::class);
+        $activationFee = $onboardingSettings->getActivationFee('earner');
+        // Check wallet activation status (canonical source of truth)
+        $walletActivated = $user->wallet && $user->wallet->is_activated;
+        $activationPaid = $walletActivated; // Keep for backward compatibility with view
+        $referralTaskCompleted = $user->referral_task_completed ?? false;
+        $referralTaskSkipped = $user->referral_task_skipped ?? false;
+
+        $accountType = $user->account_type;
+
+        // Build role-specific features based on account type
+        $roleFeatures = [];
+        $featureRoute = '';
+
+        switch ($accountType) {
+            case 'buyer':
+                $roleFeatures = [
+                    'start_journey' => [
+                        'label' => 'Start Journey Access',
+                        'unlocked' => $user->hasBuyerFeature('start_journey'),
+                        'expires' => $user->getBuyerFeatureExpiry('start_journey'),
+                    ],
+                    'task_creation' => [
+                        'label' => 'Task Creation',
+                        'unlocked' => $user->hasBuyerFeature('task_creation'),
+                        'expires' => $user->getBuyerFeatureExpiry('task_creation'),
+                    ],
+                    'available_tasks' => [
+                        'label' => 'Available Tasks',
+                        'unlocked' => $user->hasBuyerFeature('available_tasks'),
+                        'expires' => $user->getBuyerFeatureExpiry('available_tasks'),
+                    ],
+                ];
+                $featureRoute = 'onboarding.buyer.feature.unlock';
+                break;
+
+            case 'earner':
+                $roleFeatures = [
+                    'freelance_marketplace' => [
+                        'label' => 'Freelance Marketplace',
+                        'unlocked' => $user->hasEarnerFeature('freelance_marketplace'),
+                        'expires' => $user->getEarnerFeatureExpiry('freelance_marketplace'),
+                    ],
+                    'digital_products' => [
+                        'label' => 'Digital Products',
+                        'unlocked' => $user->hasEarnerFeature('digital_products'),
+                        'expires' => $user->getEarnerFeatureExpiry('digital_products'),
+                    ],
+                    'growth_marketplace' => [
+                        'label' => 'Growth Marketplace',
+                        'unlocked' => $user->hasEarnerFeature('growth_marketplace'),
+                        'expires' => $user->getEarnerFeatureExpiry('growth_marketplace'),
+                    ],
+                    'task_creation' => [
+                        'label' => 'Task Creation',
+                        'unlocked' => $user->hasEarnerFeature('task_creation'),
+                        'expires' => $user->getEarnerFeatureExpiry('task_creation'),
+                    ],
+                ];
+                $featureRoute = 'onboarding.earn.feature.unlock';
+                break;
+
+            case 'task_creator':
+                $roleFeatures = [
+                    'available_tasks' => [
+                        'label' => 'Available Tasks',
+                        'unlocked' => $user->hasTaskCreatorFeature('available_tasks'),
+                        'expires' => $user->getTaskCreatorFeatureExpiry('available_tasks'),
+                    ],
+                    'professional_services' => [
+                        'label' => 'Professional Services',
+                        'unlocked' => $user->hasTaskCreatorFeature('professional_services'),
+                        'expires' => $user->getTaskCreatorFeatureExpiry('professional_services'),
+                    ],
+                    'growth_listings' => [
+                        'label' => 'Growth Listings',
+                        'unlocked' => $user->hasTaskCreatorFeature('growth_listings'),
+                        'expires' => $user->getTaskCreatorFeatureExpiry('growth_listings'),
+                    ],
+                    'digital_products' => [
+                        'label' => 'Digital Products',
+                        'unlocked' => $user->hasTaskCreatorFeature('digital_products'),
+                        'expires' => $user->getTaskCreatorFeatureExpiry('digital_products'),
+                    ],
+                ];
+                $featureRoute = 'onboarding.task-creator.feature.unlock';
+                break;
+
+            case 'freelancer':
+                $roleFeatures = [
+                    'task_creation' => [
+                        'label' => 'Task Creation',
+                        'unlocked' => $user->hasFreelancerFeature('task_creation'),
+                        'expires' => $user->getFreelancerFeatureExpiry('task_creation'),
+                    ],
+                    'available_tasks' => [
+                        'label' => 'Available Tasks',
+                        'unlocked' => $user->hasFreelancerFeature('available_tasks'),
+                        'expires' => $user->getFreelancerFeatureExpiry('available_tasks'),
+                    ],
+                    'growth_listings' => [
+                        'label' => 'Growth Listings',
+                        'unlocked' => $user->hasFreelancerFeature('growth_listings'),
+                        'expires' => $user->getFreelancerFeatureExpiry('growth_listings'),
+                    ],
+                    'digital_products' => [
+                        'label' => 'Digital Products',
+                        'unlocked' => $user->hasFreelancerFeature('digital_products'),
+                        'expires' => $user->getFreelancerFeatureExpiry('digital_products'),
+                    ],
+                ];
+                $featureRoute = 'onboarding.freelancer.feature.unlock';
+                break;
+
+            case 'digital_seller':
+                $roleFeatures = [
+                    'task_creation' => [
+                        'label' => 'Task Creation',
+                        'unlocked' => $user->hasDigitalSellerFeature('task_creation'),
+                        'expires' => $user->getDigitalSellerFeatureExpiry('task_creation'),
+                    ],
+                    'available_tasks' => [
+                        'label' => 'Available Tasks',
+                        'unlocked' => $user->hasDigitalSellerFeature('available_tasks'),
+                        'expires' => $user->getDigitalSellerFeatureExpiry('available_tasks'),
+                    ],
+                    'professional_services' => [
+                        'label' => 'Professional Services',
+                        'unlocked' => $user->hasDigitalSellerFeature('professional_services'),
+                        'expires' => $user->getDigitalSellerFeatureExpiry('professional_services'),
+                    ],
+                    'growth_listings' => [
+                        'label' => 'Growth Listings',
+                        'unlocked' => $user->hasDigitalSellerFeature('growth_listings'),
+                        'expires' => $user->getDigitalSellerFeatureExpiry('growth_listings'),
+                    ],
+                ];
+                $featureRoute = 'onboarding.digital-seller.feature.unlock';
+                break;
+
+            case 'growth_seller':
+                $roleFeatures = [
+                    'task_creation' => [
+                        'label' => 'Task Creation',
+                        'unlocked' => $user->hasGrowthSellerFeature('task_creation'),
+                        'expires' => $user->getGrowthSellerFeatureExpiry('task_creation'),
+                    ],
+                    'available_tasks' => [
+                        'label' => 'Available Tasks',
+                        'unlocked' => $user->hasGrowthSellerFeature('available_tasks'),
+                        'expires' => $user->getGrowthSellerFeatureExpiry('available_tasks'),
+                    ],
+                    'professional_services' => [
+                        'label' => 'Professional Services',
+                        'unlocked' => $user->hasGrowthSellerFeature('professional_services'),
+                        'expires' => $user->getGrowthSellerFeatureExpiry('professional_services'),
+                    ],
+                    'digital_products' => [
+                        'label' => 'Digital Products',
+                        'unlocked' => $user->hasGrowthSellerFeature('digital_products'),
+                        'expires' => $user->getGrowthSellerFeatureExpiry('digital_products'),
+                    ],
+                ];
+                $featureRoute = 'onboarding.growth-seller.feature.unlock';
+                break;
+
+            default:
+                $roleFeatures = [];
+                $featureRoute = '';
+        }
+
+        // Keep for backwards compatibility
+        $earnerFeatures = $roleFeatures;
+
+        $bonusAmount = SystemSetting::getReferralBonusAmount();
+        $isEarnerOrFreelancer = in_array($accountType, ['earner', 'freelancer']);
+        $rewardLabel = $isEarnerOrFreelancer 
+            ? '₦' . number_format($bonusAmount, 0) . ' withdrawable'
+            : '₦' . number_format($bonusAmount, 0) . ' platform credits';
+        
+        $referralOnboardingTask = [
+            'title' => 'Referral Task',
+            'reward' => $bonusAmount,
+            'reward_label' => $rewardLabel,
+            'description' => 'Invite a friend to join SwiftKudi and earn ' . $rewardLabel . ' as a first onboarding exercise.',
+        ];
+
+        // Micro and UGC tasks preview for activated earners
+        $microTasks = Task::active()->whereIn('task_type', ['like', 'follow', 'comment', 'share', 'view', 'retweet'])->limit(4)->get();
+        $ugcTasks = Task::active()->whereIn('task_type', ['testimonial', 'review', 'promo_video', 'story'])->limit(4)->get();
 
         // Calculate potential earnings preview
         $potentialEarnings = $availableTasks->sum('worker_reward_per_task');
@@ -122,7 +333,19 @@ class StartJourneyController extends Controller
             'avgEarningsPerBundle',
             'activeWorkers',
             'totalPaidOut',
-            'recentPayouts'
+            'recentPayouts',
+            'isEarner',
+            'activationFee',
+            'walletActivated',
+            'referralTaskCompleted',
+            'referralTaskSkipped',
+            'earnerFeatures',
+            'referralOnboardingTask',
+            'microTasks',
+            'ugcTasks',
+            'roleFeatures',
+            'featureRoute',
+            'accountType'
         ));
     }
 
@@ -196,6 +419,16 @@ class StartJourneyController extends Controller
     public function checkUnlockStatus()
     {
         $user = Auth::user();
+
+        if (!SystemSetting::isMandatoryTaskCreationEnabled()) {
+            return response()->json([
+                'unlocked' => true,
+                'current_budget' => $user->total_created_task_budget ?? 0,
+                'required_budget' => 0,
+                'remaining' => 0,
+            ]);
+        }
+
         $minimumBudget = SystemSetting::get('minimum_required_budget', 2500);
         $userBudget = $user->total_created_task_budget ?? 0;
 
@@ -219,16 +452,6 @@ class StartJourneyController extends Controller
         // Check if this is actually the first unlock
         if (!$user->task_creation_unlocked_at) {
             return redirect()->route('dashboard');
-        }
-
-        // Send notification if just unlocked (within last minute)
-        if ($user->task_creation_unlocked_at->diffInMinutes(now()) < 1) {
-            try {
-                $user->notify(new \App\Notifications\EarningsUnlocked());
-            } catch (\Exception $e) {
-                // Log notification error but don't fail
-                logger()->error('Failed to send earnings unlocked notification: ' . $e->getMessage());
-            }
         }
 
         return view('start-journey.unlock-success');

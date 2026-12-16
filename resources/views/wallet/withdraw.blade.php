@@ -11,7 +11,7 @@
             Back to Wallet
         </a>
 
-        @if(!$wallet || !$wallet->is_activated)
+        @if(!$wallet || (!$wallet->is_activated && !\App\Services\OnboardingSettingsService::activationDeferredToWithdrawal()))
             <!-- Not Activated -->
             <div class="bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-200 dark:border-yellow-500/20 rounded-2xl p-8 text-center">
                 <div class="w-20 h-20 rounded-full bg-yellow-100 dark:bg-yellow-500/20 flex items-center justify-center mx-auto mb-4">
@@ -31,7 +31,13 @@
                     <i class="fas fa-exclamation-circle text-red-600 dark:text-red-400 text-4xl"></i>
                 </div>
                 <h2 class="text-2xl font-bold text-red-800 dark:text-red-400 mb-2">Cannot Withdraw</h2>
-                <p class="text-red-600 dark:text-red-400 mb-6">Your wallet balance is less than the minimum withdrawal amount.</p>
+                <p class="text-red-600 dark:text-red-400 mb-6">
+                    @if($pendingActivationFee > 0)
+                        Your first withdrawal needs ₦{{ number_format($minimumWithdrawal + $pendingActivationFee) }}: the ₦{{ number_format($minimumWithdrawal) }} minimum plus a one-time ₦{{ number_format($pendingActivationFee) }} account activation taken from your balance. Keep earning; you're closer than you think.
+                    @else
+                        Your wallet balance is less than the minimum withdrawal amount.
+                    @endif
+                </p>
                 <div class="bg-white dark:bg-dark-800 rounded-2xl p-6 max-w-sm mx-auto">
                     <div class="flex justify-between items-center mb-4">
                         <span class="text-gray-600 dark:text-gray-400">Withdrawable Balance</span>
@@ -48,7 +54,7 @@
                     </div>
                     <div class="flex justify-between items-center text-sm mt-4">
                         <span class="text-gray-500 dark:text-gray-400">Minimum Withdrawal</span>
-                        <span class="text-gray-700 dark:text-gray-300">₦1,000</span>
+                        <span class="text-gray-700 dark:text-gray-300">₦{{ number_format($minimumWithdrawal) }}</span>
                     </div>
                 </div>
             </div>
@@ -80,6 +86,14 @@
                         <div class="mb-6 p-4 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/20 rounded-xl text-green-700 dark:text-green-400">
                             <i class="fas fa-check-circle mr-2"></i>
                             {{ session('success') }}
+                        </div>
+                    @endif
+
+                    @if($pendingActivationFee > 0)
+                        <div class="mb-6 p-4 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200 text-sm leading-6">
+                            <strong>One-time activation: ₦{{ number_format($pendingActivationFee) }}.</strong>
+                            It's taken from your balance with this first withdrawal (never from your bank), and you won't pay it again.
+                            You can withdraw up to ₦{{ number_format(max(0, $wallet->withdrawable_balance - max(0, $pendingActivationFee - $wallet->promo_credit_balance)), 2) }} now.
                         </div>
                     @endif
 
@@ -206,9 +220,13 @@
 
 @push('scripts')
 <script>
-    document.getElementById('amount').addEventListener('input', function() {
-        document.getElementById('withdraw-amount').textContent = Number(this.value).toLocaleString();
-    });
+    const amountInput = document.getElementById('amount');
+    const amountLabel = document.getElementById('withdraw-amount');
+    if (amountInput && amountLabel) {
+        amountInput.addEventListener('input', function() {
+            amountLabel.textContent = Number(this.value).toLocaleString();
+        });
+    }
 </script>
 @endpush
 @endsection

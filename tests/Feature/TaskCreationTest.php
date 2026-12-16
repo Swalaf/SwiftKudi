@@ -9,6 +9,7 @@ use App\Models\Wallet;
 use App\Notifications\TaskApproved;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -35,9 +36,12 @@ class TaskCreationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['niche.retired' => []]); // paid tasks are retired from the site; the code is still tested
+        // Escrow and pre-funded task mode (switched off on live, kept for owners who turn it back on).
+        config(['platform-fees.only' => false]);
 
-        // Create a test user
-        $this->user = User::factory()->create();
+        // Create a test user who has finished onboarding as a task creator
+        $this->user = User::factory()->create(['account_type' => 'task_creator', 'onboarding_completed' => true]);
         
         // Create wallet with balance
         Wallet::factory()->create([
@@ -74,7 +78,9 @@ class TaskCreationTest extends TestCase
             ->get(route('tasks.create.new'));
 
         $response->assertStatus(200);
-        $response->assertSee('Create a Task');
+        $response->assertSee('Create a task');
+        // The form is rendered inside the site layout, not before it.
+        $this->assertStringStartsWith('<!DOCTYPE html>', ltrim($response->getContent()));
     }
 
     /**
@@ -98,7 +104,7 @@ class TaskCreationTest extends TestCase
     public function test_task_creation_validation_fails(): void
     {
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.store'), [
+            ->postJson(route('tasks.create.store'), [
                 // Missing required fields
                 'title' => '',
                 'budget' => 'invalid',
@@ -118,7 +124,7 @@ class TaskCreationTest extends TestCase
     public function test_save_draft(): void
     {
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.save-draft'), [
+            ->postJson(route('tasks.create.save-draft'), [
                 'title' => 'Test Task Draft',
                 'description' => 'Test description',
                 'budget' => 5000,
@@ -138,14 +144,14 @@ class TaskCreationTest extends TestCase
     {
         // First save a draft
         $this->actingAs($this->user)
-            ->post(route('tasks.create.save-draft'), [
+            ->postJson(route('tasks.create.save-draft'), [
                 'title' => 'Test Task Draft',
                 'budget' => 5000,
             ]);
 
         // Then retrieve it
         $response = $this->actingAs($this->user)
-            ->get(route('tasks.create.get-draft'));
+            ->getJson(route('tasks.create.get-draft'));
 
         $response->assertStatus(200);
         $response->assertJson([
@@ -160,14 +166,14 @@ class TaskCreationTest extends TestCase
     {
         // Save a draft first
         $this->actingAs($this->user)
-            ->post(route('tasks.create.save-draft'), [
+            ->postJson(route('tasks.create.save-draft'), [
                 'title' => 'Test Task Draft',
                 'budget' => 5000,
             ]);
 
         // Clear it
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.clear-draft'));
+            ->postJson(route('tasks.create.clear-draft'));
 
         $response->assertStatus(200);
         $response->assertJson([
@@ -181,7 +187,7 @@ class TaskCreationTest extends TestCase
     public function test_refresh_token(): void
     {
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.refresh-token'));
+            ->postJson(route('tasks.create.refresh-token'));
 
         $response->assertStatus(200);
         $response->assertJsonStructure([
@@ -196,7 +202,7 @@ class TaskCreationTest extends TestCase
     public function test_calculate_cost(): void
     {
         $response = $this->actingAs($this->user)
-            ->get(route('tasks.create.calculate-cost', [
+            ->getJson(route('tasks.create.calculate-cost', [
                 'budget' => 5000,
                 'quantity' => 10,
             ]));
@@ -223,8 +229,8 @@ class TaskCreationTest extends TestCase
     public function test_validate_endpoint(): void
     {
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.validate'), [
-                'idempotency_token' => 'test-uuid',
+            ->postJson(route('tasks.create.validate'), [
+                'idempotency_token' => (string) Str::uuid(),
                 'title' => 'Test Task',
                 'description' => 'Test description',
                 'budget' => 5000,
@@ -246,8 +252,8 @@ class TaskCreationTest extends TestCase
         Notification::fake();
 
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.store'), [
-                'idempotency_token' => 'test-uuid-' . time(),
+            ->postJson(route('tasks.create.store'), [
+                'idempotency_token' => (string) Str::uuid(),
                 'title' => 'Test Task',
                 'description' => 'Test description for task',
                 'budget' => 5000,
@@ -283,8 +289,8 @@ class TaskCreationTest extends TestCase
         ]);
 
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.store'), [
-                'idempotency_token' => 'test-uuid-' . time(),
+            ->postJson(route('tasks.create.store'), [
+                'idempotency_token' => (string) Str::uuid(),
                 'title' => 'Test Task',
                 'description' => 'Test description',
                 'budget' => 50000, // More than balance
@@ -309,8 +315,8 @@ class TaskCreationTest extends TestCase
         // Create many tasks to trigger rate limit
         // This would require multiple runs - for now we just test the endpoint works
         $response = $this->actingAs($this->user)
-            ->post(route('tasks.create.store'), [
-                'idempotency_token' => 'test-uuid-' . uniqid(),
+            ->postJson(route('tasks.create.store'), [
+                'idempotency_token' => (string) Str::uuid(),
                 'title' => 'Test Task',
                 'description' => 'Test description',
                 'budget' => 5000,

@@ -15,7 +15,8 @@ class Authenticate extends Middleware
     protected function redirectTo($request)
     {
         if (! $request->expectsJson()) {
-            return route('login');
+            // The admin panel has its own sign-in page.
+            return $request->is('admin', 'admin/*') ? route('admin.login') : route('login');
         }
     }
 }

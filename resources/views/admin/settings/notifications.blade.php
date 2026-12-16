@@ -14,6 +14,7 @@
             <div class="mt-4 md:mt-0 space-x-4">
                 <a href="/admin" class="text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white">Admin Home</a>
                 <a href="{{ route('admin.settings') }}" class="text-indigo-600 hover:text-indigo-900">← Back to Settings</a>
+                <a href="{{ route('admin.settings.notifications-audit') }}" class="text-purple-600 hover:text-purple-900">View Audit Log</a>
             </div>
         </div>
 
@@ -44,7 +45,81 @@
             </div>
             
             <div class="p-6">
-                <form action="{{ route('admin.settings.update', 'notifications') }}" method="POST">
+                @php
+                    $templateOpen = '{' . '{';
+                    $templateClose = '}' . '}';
+                    $templateVar = fn (string $name): string => '@' . $templateOpen . $name . $templateClose;
+                    $notificationDefaults = [
+                        'welcome_subject' => 'Welcome to ' . $templateVar('site_name') . '!',
+                        'welcome_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Welcome to ' . $templateVar('site_name') . "! We're excited to have you on board.",
+                            'Your referral code: ' . $templateVar('referral_code'),
+                            'Get started by completing your profile and exploring available tasks.',
+                        ]),
+                        'task_approved_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Great news! Your task "' . $templateVar('task_title') . '" has been approved.',
+                            'Earnings: ' . $templateVar('earnings'),
+                            'Keep up the great work!',
+                        ]),
+                        'task_rejected_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Your task "' . $templateVar('task_title') . '" was not approved.',
+                            'Reason: ' . $templateVar('rejection_reason'),
+                            'Please review the feedback and resubmit if needed.',
+                        ]),
+                        'earnings_unlocked_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Great news! Your earnings of ' . $templateVar('amount') . ' have been unlocked and are now available in your wallet.',
+                            'You can withdraw these funds or use them for premium tasks.',
+                            'Current Balance: ' . $templateVar('wallet_balance'),
+                        ]),
+                        'activation_reminder_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'This is a friendly reminder to complete your wallet activation.',
+                            'Activate now to unlock your earnings and start withdrawing!',
+                            'Activation Fee: ' . $templateVar('activation_fee'),
+                        ]),
+                        'password_reset_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'You requested a password reset. Click the link below to reset your password:',
+                            $templateVar('reset_link'),
+                            'This link expires in 60 minutes.',
+                        ]),
+                        'email_verify_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Please verify your email address by clicking the link below:',
+                            $templateVar('verify_link'),
+                            'If you did not create an account, please ignore this email.',
+                        ]),
+                        'withdrawal_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Your withdrawal of ' . $templateVar('amount') . ' has been processed successfully.',
+                            'Withdrawal Method: ' . $templateVar('method'),
+                            'Amount Received: ' . $templateVar('net_amount'),
+                        ]),
+                        'referral_bonus_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Congratulations! You earned a referral bonus of ' . $templateVar('bonus_amount') . '!',
+                            'Your referral ' . $templateVar('referred_user') . ' has completed their first task.',
+                            'Share your referral code to earn more: ' . $templateVar('referral_code'),
+                        ]),
+                        'task_created_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'Your task "' . $templateVar('task_title') . '" has been created successfully and is now being processed.',
+                            'Workers will start picking it up shortly. You will be notified as submissions come in.',
+                            'View your task: ' . $templateVar('task_url'),
+                        ]),
+                        'task_bundle_body' => implode("\n\n", [
+                            'Hello ' . $templateVar('user_name') . ',',
+                            'A new task bundle is now available on ' . $templateVar('site_name') . ': "' . $templateVar('task_title') . '".',
+                            'Log in now to complete it and earn your reward.',
+                            'View task: ' . $templateVar('task_url'),
+                        ]),
+                    ];
+                @endphp
+                <form action="{{ route('admin.settings.update', 'notification') }}" method="POST">
                     @csrf
                     @method('PUT')
 
@@ -60,7 +135,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Subject</label>
-                                <input type="text" name="notif_welcome_subject" value="{{ old('notif_welcome_subject', $settingsByKey['notif_welcome_subject'] ?? 'Welcome to {{site_name}}!') }}" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">
+                                <input type="text" name="notif_welcome_subject" value="{{ old('notif_welcome_subject', $settingsByKey['notif_welcome_subject'] ?? $notificationDefaults['welcome_subject']) }}" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">
                             </div>
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Sender Name</label>
@@ -69,8 +144,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_welcome_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_welcome_body', $settingsByKey['notif_welcome_body'] ?? 'Hello {{user_name}},\n\nWelcome to {{site_name}}! We\'re excited to have you on board.\n\nYour referral code: {{referral_code}}\n\nGet started by completing your profile and exploring available tasks.') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{email}}, {{referral_code}}</p>
+                            <textarea name="notif_welcome_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_welcome_body', $settingsByKey['notif_welcome_body'] ?? $notificationDefaults['welcome_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{email}}, @{{referral_code}}</p>
                         </div>
                     </div>
 
@@ -95,8 +170,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_task_approved_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_task_approved_body', $settingsByKey['notif_task_approved_body'] ?? 'Hello {{user_name}},\n\nGreat news! Your task "{{task_title}}" has been approved.\n\nEarnings: {{earnings}}\n\nKeep up the great work!') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{task_title}}, {{earnings}}, {{task_url}}</p>
+                            <textarea name="notif_task_approved_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_task_approved_body', $settingsByKey['notif_task_approved_body'] ?? $notificationDefaults['task_approved_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{task_title}}, @{{earnings}}, @{{task_url}}</p>
                         </div>
                     </div>
 
@@ -121,8 +196,58 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_task_rejected_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_task_rejected_body', $settingsByKey['notif_task_rejected_body'] ?? 'Hello {{user_name}},\n\nYour task "{{task_title}}" was not approved.\n\nReason: {{rejection_reason}}\n\nPlease review the feedback and resubmit if needed.') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{task_title}}, {{rejection_reason}}</p>
+                            <textarea name="notif_task_rejected_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_task_rejected_body', $settingsByKey['notif_task_rejected_body'] ?? $notificationDefaults['task_rejected_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{task_title}}, @{{rejection_reason}}</p>
+                        </div>
+                    </div>
+
+                    <!-- Task Created (creator confirmation) -->
+                    <div class="mb-8 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                        <h4 class="text-md font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
+                            <i class="fas fa-plus-circle mr-2 text-blue-500"></i>
+                            Task Created (Creator)
+                            <span class="ml-2 text-xs bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 px-2 py-1 rounded">Task Management</span>
+                        </h4>
+                        <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">Confirmation email sent to the user who created a task</p>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Subject</label>
+                                <input type="text" name="notif_task_created_subject" value="{{ old('notif_task_created_subject', $settingsByKey['notif_task_created_subject'] ?? 'Your Task Has Been Created Successfully!') }}" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Sender Name</label>
+                                <input type="text" name="notif_task_created_from_name" value="{{ old('notif_task_created_from_name', $settingsByKey['notif_task_created_from_name'] ?? config('app.name', 'SwiftKudi')) }}" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                        </div>
+                        <div class="mt-4">
+                            <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
+                            <textarea name="notif_task_created_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_task_created_body', $settingsByKey['notif_task_created_body'] ?? $notificationDefaults['task_created_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{task_title}}, @{{task_url}}</p>
+                        </div>
+                    </div>
+
+                    <!-- Task Bundle (worker notification) -->
+                    <div class="mb-8 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                        <h4 class="text-md font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
+                            <i class="fas fa-layer-group mr-2 text-purple-500"></i>
+                            New Task Bundle (Workers)
+                            <span class="ml-2 text-xs bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300 px-2 py-1 rounded">Task Management</span>
+                        </h4>
+                        <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">Email sent to workers when a new task bundle becomes available</p>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Subject</label>
+                                <input type="text" name="notif_task_bundle_subject" value="{{ old('notif_task_bundle_subject', $settingsByKey['notif_task_bundle_subject'] ?? 'New Task Available - Earn Now!') }}" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Sender Name</label>
+                                <input type="text" name="notif_task_bundle_from_name" value="{{ old('notif_task_bundle_from_name', $settingsByKey['notif_task_bundle_from_name'] ?? config('app.name', 'SwiftKudi')) }}" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                        </div>
+                        <div class="mt-4">
+                            <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
+                            <textarea name="notif_task_bundle_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_task_bundle_body', $settingsByKey['notif_task_bundle_body'] ?? $notificationDefaults['task_bundle_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{task_title}}, @{{task_url}}</p>
                         </div>
                     </div>
 
@@ -147,8 +272,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_earnings_unlocked_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_earnings_unlocked_body', $settingsByKey['notif_earnings_unlocked_body'] ?? 'Hello {{user_name}},\n\nGreat news! Your earnings of {{amount}} have been unlocked and are now available in your wallet.\n\nYou can withdraw these funds or use them for premium tasks.\n\nCurrent Balance: {{wallet_balance}}') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{amount}}, {{wallet_balance}}</p>
+                            <textarea name="notif_earnings_unlocked_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_earnings_unlocked_body', $settingsByKey['notif_earnings_unlocked_body'] ?? $notificationDefaults['earnings_unlocked_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{amount}}, @{{wallet_balance}}</p>
                         </div>
                     </div>
 
@@ -173,8 +298,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_activation_reminder_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_activation_reminder_body', $settingsByKey['notif_activation_reminder_body'] ?? 'Hello {{user_name}},\n\nThis is a friendly reminder to complete your wallet activation.\n\nActivate now to unlock your earnings and start withdrawing!\n\nActivation Fee: {{activation_fee}}') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{activation_fee}}, {{activation_url}}</p>
+                            <textarea name="notif_activation_reminder_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_activation_reminder_body', $settingsByKey['notif_activation_reminder_body'] ?? $notificationDefaults['activation_reminder_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{activation_fee}}, @{{activation_url}}</p>
                         </div>
                     </div>
 
@@ -199,8 +324,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_password_reset_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_password_reset_body', $settingsByKey['notif_password_reset_body'] ?? 'Hello {{user_name}},\n\nYou requested a password reset. Click the link below to reset your password:\n\n{{reset_link}}\n\nThis link expires in 60 minutes.') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{reset_link}}</p>
+                            <textarea name="notif_password_reset_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_password_reset_body', $settingsByKey['notif_password_reset_body'] ?? $notificationDefaults['password_reset_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{reset_link}}</p>
                         </div>
                     </div>
 
@@ -225,8 +350,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_email_verify_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_email_verify_body', $settingsByKey['notif_email_verify_body'] ?? 'Hello {{user_name}},\n\nPlease verify your email address by clicking the link below:\n\n{{verify_link}}\n\nIf you did not create an account, please ignore this email.') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{verify_link}}</p>
+                            <textarea name="notif_email_verify_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_email_verify_body', $settingsByKey['notif_email_verify_body'] ?? $notificationDefaults['email_verify_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{verify_link}}</p>
                         </div>
                     </div>
 
@@ -251,8 +376,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_withdrawal_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_withdrawal_body', $settingsByKey['notif_withdrawal_body'] ?? 'Hello {{user_name}},\n\nYour withdrawal of {{amount}} has been processed successfully.\n\nWithdrawal Method: {{method}}\n\nAmount Received: {{net_amount}}') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{amount}}, {{method}}, {{net_amount}}</p>
+                            <textarea name="notif_withdrawal_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_withdrawal_body', $settingsByKey['notif_withdrawal_body'] ?? $notificationDefaults['withdrawal_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{amount}}, @{{method}}, @{{net_amount}}</p>
                         </div>
                     </div>
 
@@ -277,8 +402,8 @@
                         </div>
                         <div class="mt-4">
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-200">Message Body</label>
-                            <textarea name="notif_referral_bonus_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_referral_bonus_body', $settingsByKey['notif_referral_bonus_body'] ?? 'Hello {{user_name}},\n\nCongratulations! You earned a referral bonus of {{bonus_amount}}!\n\nYour referral {{referred_user}} has completed their first task.\n\nShare your referral code to earn more: {{referral_code}}') }}</textarea>
-                            <p class="text-xs text-gray-500 mt-1">Available variables: {{site_name}}, {{user_name}}, {{bonus_amount}}, {{referred_user}}, {{referral_code}}</p>
+                            <textarea name="notif_referral_bonus_body" rows="4" class="mt-1 block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-indigo-500 focus:border-indigo-500">{{ old('notif_referral_bonus_body', $settingsByKey['notif_referral_bonus_body'] ?? $notificationDefaults['referral_bonus_body']) }}</textarea>
+                            <p class="text-xs text-gray-500 mt-1">Available variables: @{{site_name}}, @{{user_name}}, @{{bonus_amount}}, @{{referred_user}}, @{{referral_code}}</p>
                         </div>
                     </div>
 
@@ -313,6 +438,86 @@
                 </form>
             </div>
         </div>
+
+        <!-- Test Push Section -->
+        <div class="bg-white dark:bg-gray-800 shadow rounded-lg mb-6">
+            <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+                <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Test Browser Push Notification</h3>
+                <p class="text-sm text-gray-500 dark:text-gray-400">Send a test push notification to your own browser to verify the push setup</p>
+            </div>
+            <div class="p-6">
+                <div class="flex items-center gap-4">
+                    <button id="testPushBtn" type="button"
+                        class="inline-flex items-center px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-all transform hover:scale-105">
+                        <i class="fas fa-bell mr-2"></i>
+                        Send Test Push to My Browser
+                    </button>
+                    <span id="testPushStatus" class="text-sm font-medium hidden"></span>
+                    <span id="browserNotificationStatus" class="block mt-2 text-xs text-gray-400 dark:text-gray-500 hidden"></span>
+                </div>
+                <p class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+                    <i class="fas fa-info-circle mr-1"></i>
+                    Make sure you have allowed notifications for this site and have reloaded the page at least once after granting permission.
+                </p>
+            </div>
+        </div>
+
+        <script>
+        function updateBrowserNotificationStatus() {
+            var status = document.getElementById('browserNotificationStatus');
+            if (!status || !('Notification' in window)) {
+                return;
+            }
+
+            var permission = Notification.permission;
+            if (permission === 'granted') {
+                status.innerHTML = '<i class="fas fa-check-circle mr-1"></i>Browser notifications are enabled for this site. <span class="text-xs opacity-75">(Note: Your OS may still block notifications for this browser)</span>';
+                status.className = 'block mt-2 text-xs text-green-600';
+            } else if (permission === 'denied') {
+                status.innerHTML = '<i class="fas fa-times-circle mr-1"></i>Browser notifications are blocked for this site. Please allow notifications in your browser settings.';
+                status.className = 'block mt-2 text-xs text-red-600';
+            } else {
+                status.innerHTML = '<i class="fas fa-exclamation-triangle mr-1"></i>Notification permission has not been granted yet. Please allow notifications when prompted.';
+                status.className = 'block mt-2 text-xs text-yellow-500';
+            }
+            status.classList.remove('hidden');
+        }
+
+        document.getElementById('testPushBtn').addEventListener('click', function () {
+            var btn = this;
+            var status = document.getElementById('testPushStatus');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Sending…';
+            status.className = 'text-sm font-medium hidden';
+
+            fetch('/push/test', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                    'Accept': 'application/json',
+                }
+            })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+            .then(function (res) {
+                status.textContent = res.data.message || (res.ok ? 'Sent!' : 'Error');
+                status.className = 'text-sm font-medium ' + (res.ok ? 'text-green-600' : 'text-red-600');
+                status.classList.remove('hidden');
+            })
+            .catch(function (e) {
+                status.textContent = 'Request failed: ' + e.message;
+                status.className = 'text-sm font-medium text-red-600';
+                status.classList.remove('hidden');
+            })
+            .finally(function () {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-bell mr-2"></i>Send Test Push to My Browser';
+                updateBrowserNotificationStatus();
+            });
+        });
+
+        updateBrowserNotificationStatus();
+        </script>
 
         <!-- Send Push Notification Section -->
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg">
@@ -383,7 +588,16 @@
                                 <input type="checkbox" name="send_via[]" value="database" checked class="rounded border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 dark:bg-gray-700">
                                 <span class="ml-2 text-gray-700 dark:text-gray-200">In-App Notification</span>
                             </label>
+                            <label class="inline-flex items-center">
+                                <input type="checkbox" name="send_via[]" value="push" checked class="rounded border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500 dark:bg-gray-700">
+                                <span class="ml-2 text-gray-700 dark:text-gray-200">
+                                    <i class="fas fa-bell text-xs mr-1 text-indigo-400"></i>Browser Push
+                                </span>
+                            </label>
                         </div>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                            Browser push is delivered instantly to subscribed users' devices even when the tab is closed.
+                        </p>
                     </div>
 
                     <!-- Submit Button -->

@@ -48,9 +48,11 @@ class HealthController extends Controller
                 $status['checks']['cache'] = 'working';
             } else {
                 $status['checks']['cache'] = 'not working';
+                $status['status'] = 'unhealthy';
             }
         } catch (\Exception $e) {
             $status['checks']['cache'] = 'failed: ' . $e->getMessage();
+            $status['status'] = 'unhealthy';
         }
 
         $statusCode = $status['status'] === 'healthy' ? 200 : 503;

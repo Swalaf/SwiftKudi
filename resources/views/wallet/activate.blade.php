@@ -3,6 +3,10 @@
 @section('title', 'Activate Account - SwiftKudi')
 
 @section('content')
+@php
+$user = auth()->user();
+$accountType = $user->account_type ?? '';
+@endphp
 <div class="py-8">
     <div class="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- Back Link -->
@@ -41,7 +45,7 @@
                         <i class="fas fa-rocket text-3xl sm:text-4xl"></i>
                     </div>
                     <h1 class="text-xl sm:text-2xl md:text-3xl font-bold">Activate Your Account</h1>
-                    <p class="mt-2 opacity-90 text-sm sm:text-base">Unlock full access to all features</p>
+                    <p class="mt-2 opacity-90 text-sm sm:text-base">Activation is optional. Continue now and activate anytime later.</p>
                 </div>
 
                 <!-- Current Balance -->
@@ -59,6 +63,7 @@
                 @endif
 
                 <!-- Benefits -->
+                 @if($accountType === 'earner')
                 <div class="p-4 sm:p-8">
                     <h2 class="font-bold text-gray-900 dark:text-gray-100 mb-3 sm:mb-4 text-base sm:text-lg">What you get after activation:</h2>
                     <ul class="space-y-3 sm:space-y-4 mb-6 sm:mb-8">
@@ -74,7 +79,7 @@
                             </div>
                             <span class="text-gray-600 dark:text-gray-400 text-sm sm:text-base">Complete tasks and earn real money</span>
                         </li>
-                        <li class="flex items-start">
+                        <!--<li class="flex items-start">
                             <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-indigo-100 dark:bg-indigo-500/20 flex items-center justify-center mr-2 sm:mr-3 mt-0.5 flex-shrink-0">
                                 <i class="fas fa-briefcase text-indigo-600 dark:text-indigo-400 text-xs sm:text-sm"></i>
                             </div>
@@ -91,7 +96,7 @@
                                 <i class="fas fa-shopping-bag text-pink-600 dark:text-pink-400 text-xs sm:text-sm"></i>
                             </div>
                             <span class="text-gray-600 dark:text-gray-400 text-sm sm:text-base">Buy and sell digital products</span>
-                        </li>
+                        </li>-->
                         <li class="flex items-start">
                             <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-green-100 dark:bg-green-500/20 flex items-center justify-center mr-2 sm:mr-3 mt-0.5 flex-shrink-0">
                                 <i class="fas fa-check-circle text-green-600 dark:text-green-400 text-xs sm:text-sm"></i>
@@ -164,13 +169,15 @@
                             </div>
                         </div>
                     </div>
+                    @endif
+
 
                     <!-- Pricing -->
                     <div class="bg-gradient-to-br from-indigo-50 to-purple-50 dark:from-indigo-500/10 dark:to-purple-500/10 rounded-2xl p-4 sm:p-6 mb-8">
                         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
                             <span class="text-gray-600 dark:text-gray-400 text-sm sm:text-base">Activation Fee</span>
                             <span class="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-gray-100">
-                                ₦{{ number_format($actualFee, 0) }}
+                                {{ $activationFeeEnabled ? '₦' . number_format($actualFee, 0) : 'FREE' }}
                             </span>
                         </div>
                         @if($referredBy)
@@ -179,14 +186,21 @@
                             Special rate because you were referred by {{ $referredBy->name }}
                         </p>
                         @endif
-                        <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-2">
-                            <i class="fas fa-info-circle mr-1"></i>
-                            This fee will be deducted from your wallet balance
-                        </p>
+                        @if($activationFeeEnabled)
+                            <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-2">
+                                <i class="fas fa-info-circle mr-1"></i>
+                                This fee will be deducted from your wallet balance
+                            </p>
+                        @else
+                            <p class="text-xs sm:text-sm text-green-600 dark:text-green-400 mt-2">
+                                <i class="fas fa-check-circle mr-1"></i>
+                                Activation fee is currently disabled by admin
+                            </p>
+                        @endif
                     </div>
 
                     <!-- Deposit Link -->
-                    @if($wallet && $wallet->getTotalBalanceAttribute() < $actualFee)
+                    @if($activationFeeEnabled && $wallet && $wallet->getTotalBalanceAttribute() < $actualFee)
                     <div class="bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-200 dark:border-yellow-500/20 rounded-xl p-3 sm:p-4 mb-6">
                         <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                             <i class="fas fa-exclamation-triangle text-yellow-600 dark:text-yellow-400"></i>
@@ -202,12 +216,12 @@
                     @endif
 
                     <!-- Activate Form -->
-                    @if($wallet && $wallet->getTotalBalanceAttribute() >= $actualFee)
+                    @if(!$activationFeeEnabled || ($wallet && $wallet->getTotalBalanceAttribute() >= $actualFee))
                     <form action="{{ route('wallet.activate.process') }}" method="POST">
                         @csrf
                         <button type="submit" class="w-full py-3 sm:py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-bold rounded-xl shadow-xl shadow-indigo-500/30 transition-all transform hover:scale-[1.02] text-sm sm:text-base">
                             <i class="fas fa-rocket mr-2"></i>
-                            Pay ₦{{ number_format($actualFee, 0) }} & Activate
+                            {{ $activationFeeEnabled ? 'Pay ₦' . number_format($actualFee, 0) . ' & Activate' : 'Activate Now (Free)' }}
                         </button>
                     </form>
                     @else
@@ -217,9 +231,16 @@
                     </button>
                     @endif
 
+                    <form action="{{ route('wallet.activate.skip') }}" method="POST" class="mt-3">
+                        @csrf
+                        <input type="hidden" name="redirect_to" value="{{ url()->previous() }}">
+                        <button type="submit" class="w-full py-3 sm:py-4 bg-white dark:bg-dark-800 border border-gray-200 dark:border-dark-600 text-gray-700 dark:text-gray-200 font-semibold rounded-xl hover:bg-gray-50 dark:hover:bg-dark-700 transition-colors text-sm sm:text-base">
+                            Continue Without Activation
+                        </button>
+                    </form>
+
                     <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-4 text-center">
-                        <i class="fas fa-shield-alt mr-1"></i>
-                        Your payment is secured and non-refundable
+                        You can activate later from your wallet when you are ready.
                     </p>
                 </div>
             </div>

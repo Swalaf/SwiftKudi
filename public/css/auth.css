@@ -1,0 +1,76 @@
+/* Sign in and Create account (layouts/auth-split.blade.php). Stands alone: no other site stylesheet loads here. */
+:root{--a-action:#6d28d9;--a-action-2:#5b21b6;--a-accent:#5b21b6;--a-grad:linear-gradient(90deg,#6366f1,#a855f7 60%,#ec4899);--a-ink:#14122b;--a-muted:#4f5068;--a-line:#e3e2ee;--a-panel:#fff;--a-bg:#f7f7fb;--a-field:#fff;--a-soft:rgba(109,40,217,.1);--a-night:#140c2b;--a-danger:#b42318}
+:root[data-theme=dark]{--a-action:#a78bfa;--a-action-2:#8b5cf6;--a-accent:#c4b5fd;--a-ink:#f8fafc;--a-muted:#c3cde0;--a-line:#2c3757;--a-panel:#151d36;--a-bg:#0d1326;--a-field:#0d1326;--a-soft:rgba(167,139,250,.18);--a-danger:#ff8a80}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body.ska{margin:0;min-height:100vh;display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:1.5;color:var(--a-ink);background:var(--a-bg)}
+.ska a{color:var(--a-accent);text-decoration:none;font-weight:600}
+.ska a:hover{text-decoration:underline}
+.ska h1,.ska h2{font-family:"Plus Jakarta Sans",Inter,sans-serif;letter-spacing:-.025em;margin:0}
+
+/* Brand */
+.ska .ska-brand{display:inline-flex;align-items:center;gap:10px;font-family:"Plus Jakarta Sans",Inter,sans-serif;font-size:1.2rem;font-weight:800;color:#fff;text-decoration:none}
+.ska-brand b{color:#c4b5fd}
+.ska-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#6366f1,#a855f7 60%,#ec4899);color:#fff;font-size:1rem}
+.ska-hero .ska-mark{background:#fff;color:#7c3aed}
+.ska .ska-brand-small{display:none;color:var(--a-ink);margin-bottom:22px}
+.ska-brand-small b{color:var(--a-accent)}
+
+/* Left: the pitch */
+.ska-hero{position:relative;display:flex;flex-direction:column;gap:40px;justify-content:space-between;padding:clamp(28px,4vw,52px);color:#fff;background:radial-gradient(70% 55% at 0 0,rgba(124,58,237,.6),transparent 70%),radial-gradient(60% 50% at 100% 100%,rgba(236,72,153,.3),transparent 70%),var(--a-night)}
+.ska-pitch h2{font-size:clamp(1.9rem,3.2vw,2.65rem);line-height:1.12;font-weight:800;color:#fff;max-width:15ch}
+.ska-pitch>p{margin:16px 0 26px;max-width:32rem;color:rgba(255,255,255,.76);line-height:1.65}
+.ska-pitch ul{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-width:32rem}
+.ska-pitch li{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid rgba(255,255,255,.12);border-radius:14px;background:rgba(255,255,255,.06)}
+.ska-pitch li i{flex:0 0 auto;width:20px;text-align:center;color:#c4b5fd}
+.ska-pitch strong{display:block;font-size:.95rem;font-weight:700}
+.ska-pitch small{display:block;font-size:.84rem;color:rgba(255,255,255,.66)}
+.ska-stats{display:flex;gap:34px;margin:0}
+.ska-stats dt{font-family:"Plus Jakarta Sans",Inter,sans-serif;font-size:1.5rem;font-weight:800}
+.ska-stats dd{margin:2px 0 0;font-size:.68rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+
+/* Right: the form */
+.ska-panel{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:clamp(20px,4vw,48px)}
+.ska-card{width:100%;max-width:460px;padding:22px;border:1px solid var(--a-line);border-radius:20px;background:var(--a-panel);box-shadow:0 24px 60px -34px rgba(11,18,32,.3)}
+.ska-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:22px;border-radius:13px;background:var(--a-bg);border:1px solid var(--a-line)}
+.ska .ska-tabs a{display:grid;place-items:center;min-height:42px;border-radius:10px;font-weight:700;font-size:.93rem;color:var(--a-muted);text-decoration:none}
+.ska .ska-tabs a.is-on{background:var(--a-panel);color:var(--a-ink);box-shadow:0 2px 8px -3px rgba(11,18,32,.25)}
+.ska-card h1{font-size:1.45rem;font-weight:800;color:var(--a-ink)}
+.ska-intro{margin:6px 0 20px;color:var(--a-muted);font-size:.94rem}
+.ska-form{display:grid;gap:16px}
+.ska-field{display:grid;gap:6px;min-width:0}
+.ska-field label,.ska-label-row label{font-size:.86rem;font-weight:700;color:var(--a-ink)}
+.ska-field label small{font-weight:500;color:var(--a-muted);font-size:inherit}
+.ska-label-row{display:flex;justify-content:space-between;align-items:baseline;font-size:.86rem}
+.ska-field input{width:100%;height:48px;padding:0 14px;border:1px solid var(--a-line);border-radius:12px;background:var(--a-field);color:var(--a-ink);font:inherit;transition:border-color .15s,box-shadow .15s}
+.ska-field input::placeholder{color:var(--a-muted);opacity:.7}
+.ska-field input:focus{outline:0;border-color:var(--a-action);box-shadow:0 0 0 3px var(--a-soft)}
+.ska-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ska-check{display:flex;align-items:flex-start;gap:10px;font-size:.88rem;color:var(--a-muted);cursor:pointer}
+.ska-check input{flex:0 0 auto;width:18px;height:18px;margin:2px 0 0;accent-color:var(--a-action)}
+.ska-submit{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;border:0;border-radius:13px;background:var(--a-grad);color:#fff;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 12px 26px -14px #a855f7;transition:filter .15s,transform .15s}
+.ska-submit:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.ska-submit:disabled{opacity:.7;cursor:wait;transform:none}
+.ska-submit:focus-visible,.ska-google:focus-visible,.ska-tabs a:focus-visible{outline:3px solid var(--a-action);outline-offset:2px}
+.ska-or{display:flex;align-items:center;gap:12px;margin:4px 0 0;font-size:.7rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--a-muted)}
+.ska-or::before,.ska-or::after{content:"";flex:1;height:1px;background:var(--a-line)}
+.ska .ska-google{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;border:1px solid var(--a-line);border-radius:12px;background:var(--a-field);color:var(--a-ink);font-weight:600;text-decoration:none}
+.ska .ska-google:hover{border-color:var(--a-action);text-decoration:none}
+.ska-error{list-style:none;margin:0;padding:0;font-size:.84rem;color:var(--a-danger)}
+.ska-status{margin-bottom:14px;padding:12px 14px;border-radius:12px;background:var(--a-soft);color:var(--a-accent);font-weight:600;font-size:.9rem}
+/* The shared error box that the page scripts insert at the top of the form. */
+.ska-form>[id$="error-box"]{padding:14px 16px;border:1px solid color-mix(in srgb,var(--a-danger) 35%,transparent);border-radius:12px;background:color-mix(in srgb,var(--a-danger) 8%,var(--a-panel));color:var(--a-danger);font-size:.9rem}
+.ska-form>[id$="error-box"]>div{display:flex;gap:10px;align-items:flex-start}
+.ska-form>[id$="error-box"] p{margin:0 0 4px;font-weight:700}
+.ska-form>[id$="error-box"] ul{margin:0;padding-left:18px}
+.ska-foot{margin:18px 0 0;font-size:.9rem}
+.ska-safe{margin:8px 0 0;font-size:.78rem;color:var(--a-muted);text-align:center}
+
+@media (max-width:959px){
+  body.ska{display:block}
+  .ska-hero{display:none}
+  .ska .ska-brand-small{display:inline-flex}
+  .ska-panel{min-height:100vh;justify-content:flex-start;padding-top:28px}
+}
+@media (max-width:419px){.ska-pair{grid-template-columns:1fr}.ska-card{padding:18px}}
+@media (prefers-reduced-motion:reduce){.ska *{transition:none!important}}
